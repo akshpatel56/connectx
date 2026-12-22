@@ -1,0 +1,50 @@
+from django.urls import path
+from rest_framework_simplejwt.views import TokenRefreshView
+from .views import (
+    BlockedUsersView,
+    CallHistoryView,
+    ConversationDetailView,
+    ConversationListCreateView,
+    ConversationMessagesView,
+    GroupCreateView,
+    GroupMembersView,
+    LoginView,
+    MessageDetailView,
+    MessageReactView,
+    MeView,
+    RegisterView,
+    UserDirectoryView,
+)
+
+urlpatterns = [
+    # Auth
+    path("auth/register/", RegisterView.as_view(), name="register"),
+    path("auth/login/", LoginView.as_view(), name="login"),
+    path("auth/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
+    path("auth/me/", MeView.as_view(), name="me"),
+    # Contacts & search
+    path("users/", UserDirectoryView.as_view(), name="user_directory"),
+    # Conversations & groups
+    path("conversations/", ConversationListCreateView.as_view(), name="conversations"),
+    path("conversations/group/", GroupCreateView.as_view(), name="group_create"),
+    path("conversations/<int:conv_id>/", ConversationDetailView.as_view(), name="conversation_detail"),
+    path("conversations/<int:conv_id>/members/", GroupMembersView.as_view(), name="group_members_add"),
+    path(
+        "conversations/<int:conv_id>/members/<int:user_id>/",
+        GroupMembersView.as_view(),
+        name="group_members_remove",
+    ),
+    # Messages, edit & reactions
+    path(
+        "conversations/<int:conv_id>/messages/",
+        ConversationMessagesView.as_view(),
+        name="conversation_messages",
+    ),
+    path("messages/<int:message_id>/", MessageDetailView.as_view(), name="message_detail"),
+    path("messages/<int:message_id>/react/", MessageReactView.as_view(), name="message_react"),
+    # Calls
+    path("calls/", CallHistoryView.as_view(), name="calls"),
+    # Block management
+    path("blocked/", BlockedUsersView.as_view(), name="blocked_list"),
+    path("blocked/<int:user_id>/", BlockedUsersView.as_view(), name="blocked_delete"),
+]

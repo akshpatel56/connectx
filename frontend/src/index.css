@@ -1,0 +1,121 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  /* Light Theme — Crisp Modern WhatsApp Web */
+  --cx-app-bg: #e8ecef;
+  --cx-rail-bg: #f0f2f5;
+  --cx-panel-bg: #ffffff;
+  --cx-elevated-bg: #f0f2f5;
+  --cx-hover-bg: #f5f6f6;
+  --cx-active-bg: #ebebee;
+  --cx-chat-bg: #efeae2;
+  --cx-border: rgba(17, 27, 33, 0.09);
+  --cx-text-primary: #111b21;
+  --cx-text-secondary: #54656f;
+  --cx-text-tertiary: #8696a0;
+  --cx-bubble-out: #d9fdd3;
+  --cx-bubble-in: #ffffff;
+  --cx-wallpaper-dot: rgba(17, 27, 33, 0.055);
+}
+
+.dark {
+  /* Dark Theme — Obsidian Emerald */
+  --cx-app-bg: #070d11;
+  --cx-rail-bg: #111b21;
+  --cx-panel-bg: #111b21;
+  --cx-elevated-bg: #202c33;
+  --cx-hover-bg: #1c272e;
+  --cx-active-bg: #2a3942;
+  --cx-chat-bg: #0b141a;
+  --cx-border: rgba(134, 150, 160, 0.14);
+  --cx-text-primary: #e9edef;
+  --cx-text-secondary: #9bb0ba;
+  --cx-text-tertiary: #6e818d;
+  --cx-bubble-out: #005c4b;
+  --cx-bubble-in: #202c33;
+  --cx-wallpaper-dot: rgba(255, 255, 255, 0.032);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  font-family: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif;
+}
+
+/* Subtle WhatsApp-inspired geometric chat canvas wallpaper */
+.cx-chat-wallpaper {
+  background-color: var(--cx-chat-bg);
+  background-image:
+    radial-gradient(var(--cx-wallpaper-dot) 1.15px, transparent 1.15px),
+    radial-gradient(var(--cx-wallpaper-dot) 1.15px, transparent 1.15px);
+  background-size: 28px 28px;
+  background-position: 0 0, 14px 14px;
+}
+
+/* Custom slim scrollbars */
+.cx-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.cx-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.cx-scroll::-webkit-scrollbar-thumb {
+  background: rgba(134, 150, 160, 0.28);
+  border-radius: 9999px;
+}
+.cx-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(134, 150, 160, 0.45);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Subtle typing bounce */
+@keyframes typingDot {
+  0%, 60%, 100% {
+    transform: translateY(0);
+    opacity: 0.45;
+  }
+  30% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+
+.typing-dot:nth-child(1) {
+  animation: typingDot 1.2s infinite 0s;
+}
+.typing-dot:nth-child(2) {
+  animation: typingDot 1.2s infinite 0.16s;
+}
+.typing-dot:nth-child(3) {
+  animation: typingDot 1.2s infinite 0.32s;
+}
+
+/* Audio equalizer bars inside active voice call */
+@keyframes waveBar {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.wave-bar:nth-child(1) { animation: waveBar 0.9s ease-in-out infinite 0.0s; }
+.wave-bar:nth-child(2) { animation: waveBar 0.9s ease-in-out infinite 0.15s; }
+.wave-bar:nth-child(3) { animation: waveBar 0.9s ease-in-out infinite 0.3s; }
+.wave-bar:nth-child(4) { animation: waveBar 0.9s ease-in-out infinite 0.45s; }
+.wave-bar:nth-child(5) { animation: waveBar 0.9s ease-in-out infinite 0.2s; }

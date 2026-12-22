@@ -1,0 +1,637 @@
+import json
+from asgiref.sync import async_to_sync
+from channels.layers import get_channel_layer
+from django.db.models import Count, Q
+from django.shortcuts import get_object_or_404
+from django.utils import timezone
+from rest_framework import permissions, status
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
+from rest_framework.response import Response
+from rest_framework.views import APIView
+from rest_framework_simplejwt.tokens import RefreshToken
+
+from .models import (
+    BlockedUser,
+    Call,
+    Conversation,
+    ConversationMember,
+    Message,
+    MessageReaction,
+    User,
+    normalize_phone,
+)
+from .serializers import (
+    BlockedUserSerializer,
+    CallSerializer,
+    ConversationSerializer,
+    LoginSerializer,
+    MessageReactionSerializer,
+    MessageSerializer,
+    ProfileUpdateSerializer,
+    RegisterSerializer,
+    UserPublicSerializer,
+    is_blocked_either_way,
+)
+
+
+def _issue_tokens(user: User):
+    refresh = RefreshToken.for_user(user)
+    return {
+        "access": str(refresh.access_token),
+        "refresh": str(refresh),
+    }
+
+
+def _broadcast(group: str, event: dict):
+    layer = get_channel_layer()
+    if layer is not None:
+        async_to_sync(layer.group_send)(group, event)
+
+
+def _broadcast_to_conv_members(conv_id: int, event: dict):
+    member_ids = ConversationMember.objects.filter(conversation_id=conv_id).values_list(
+        "user_id", flat=True
+    )
+    for uid in member_ids:
+        _broadcast(f"user_{uid}", event)
+
+
+def _serialize_message_full(msg_id: int, request=None):
+    msg = (
+        Message.objects.select_related(
+            "sender", "reply_to__sender", "call__caller", "call__receiver"
+        )
+        .prefetch_related("reactions__user")
+        .get(id=msg_id)
+    )
+    return MessageSerializer(msg, context={"request": request}).data
+
+
+class RegisterView(APIView):
+    permission_classes = [permissions.AllowAny]
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+
+    def post(self, request):
+        serializer = RegisterSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
+        tokens = _issue_tokens(user)
+        return Response(
+            {
+                "user": UserPublicSerializer(user, context={"request": request}).data,
+                "tokens": tokens,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class LoginView(APIView):
+    permission_classes = [permissions.AllowAny]
+
+    def post(self, request):
+        serializer = LoginSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = serializer.validated_data["user"]
+        user.is_online = True
+        user.last_seen = timezone.now()
+        user.save(update_fields=["is_online", "last_seen"])
+        tokens = _issue_tokens(user)
+        return Response(
+            {
+                "user": UserPublicSerializer(user, context={"request": request}).data,
+                "tokens": tokens,
+            }
+        )
+
+
+class MeView(APIView):
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+
+    def get(self, request):
+        return Response(UserPublicSerializer(request.user, context={"request": request}).data)
+
+    def patch(self, request):
+        serializer = ProfileUpdateSerializer(request.user, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
+        return Response(UserPublicSerializer(user, context={"request": request}).data)
+
+
+class UserDirectoryView(APIView):
+    """Search registered ConnectX users by mobile number or name."""
+
+    def get(self, request):
+        q = (request.query_params.get("q") or "").strip()
+        qs = User.objects.exclude(id=request.user.id).filter(is_active=True)
+
+        if q:
+            digits = "".join(ch for ch in q if ch.isdigit())
+            norm = normalize_phone(q)
+            filters = Q(name__icontains=q) | Q(phone__icontains=q)
+            if norm:
+                filters |= Q(phone__icontains=norm)
+            if len(digits) >= 4:
+                filters |= Q(phone__icontains=digits)
+            qs = qs.filter(filters)
+
+        qs = qs.order_by("-is_online", "name")[:50]
+        blocked_ids = set(
+            BlockedUser.objects.filter(blocker=request.user).values_list("blocked_id", flat=True)
+        )
+        data = UserPublicSerializer(qs, many=True, context={"request": request}).data
+        for item in data:
+            item["is_blocked"] = item["id"] in blocked_ids
+        return Response(data)
+
+
+class ConversationListCreateView(APIView):
+    def get(self, request):
+        convs = (
+            Conversation.objects.filter(memberships__user=request.user)
+            .distinct()
+            .prefetch_related("memberships__user", "messages__sender")
+            .order_by("-updated_at")
+        )
+        serializer = ConversationSerializer(convs, many=True, context={"request": request})
+        return Response(serializer.data)
+
+    def post(self, request):
+        """Find or create a 1-on-1 conversation by user_id or phone."""
+        target_id = request.data.get("user_id")
+        phone = request.data.get("phone")
+
+        target = None
+        if target_id:
+            target = get_object_or_404(User, id=target_id, is_active=True)
+        elif phone:
+            norm = normalize_phone(phone)
+            digits = "".join(ch for ch in norm if ch.isdigit())
+            target = User.objects.filter(phone=norm).first()
+            if not target and len(digits) >= 10:
+                target = User.objects.filter(phone__endswith=digits[-10:]).first()
+            if not target:
+                return Response(
+                    {"detail": "No registered ConnectX user found with that mobile number."},
+                    status=status.HTTP_404_NOT_FOUND,
+                )
+        else:
+            return Response(
+                {"detail": "Provide either user_id or phone."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if target.id == request.user.id:
+            return Response(
+                {"detail": "You cannot start a conversation with yourself."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        existing = (
+            Conversation.objects.filter(is_group=False, memberships__user=request.user)
+            .filter(memberships__user=target)
+            .annotate(member_count=Count("memberships", distinct=True))
+            .filter(member_count=2)
+            .first()
+        )
+        created = False
+        if not existing:
+            existing = Conversation.objects.create(is_group=False)
+            ConversationMember.objects.create(conversation=existing, user=request.user)
+            ConversationMember.objects.create(conversation=existing, user=target)
+            created = True
+
+        serializer = ConversationSerializer(existing, context={"request": request})
+        return Response(
+            serializer.data,
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+
+class GroupCreateView(APIView):
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+
+    def post(self, request):
+        name = (request.data.get("name") or "").strip()
+        description = (request.data.get("description") or "").strip()
+        group_image = request.FILES.get("group_image")
+        raw_ids = request.data.get("member_ids", [])
+
+        if isinstance(raw_ids, str):
+            try:
+                raw_ids = json.loads(raw_ids)
+            except json.JSONDecodeError:
+                raw_ids = [x.strip() for x in raw_ids.split(",") if x.strip()]
+
+        if not name:
+            return Response(
+                {"detail": "Group name is required."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        try:
+            member_ids = {int(x) for x in raw_ids if int(x) != request.user.id}
+        except (TypeError, ValueError):
+            return Response(
+                {"detail": "Invalid member list."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        users = list(User.objects.filter(id__in=member_ids, is_active=True))
+        if not users:
+            return Response(
+                {"detail": "Select at least one member to create a group."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        group = Conversation.objects.create(
+            is_group=True,
+            name=name,
+            description=description,
+            group_image=group_image,
+            created_by=request.user,
+        )
+        ConversationMember.objects.create(
+            conversation=group, user=request.user, role="admin"
+        )
+        for u in users:
+            ConversationMember.objects.create(
+                conversation=group, user=u, role="member"
+            )
+
+        # Welcome message inside the group
+        Message.objects.create(
+            conversation=group,
+            sender=request.user,
+            content=f'Created group "{group.name}"',
+            media_type="text",
+        )
+
+        _broadcast_to_conv_members(
+            group.id,
+            {"type": "conversation_updated_event", "conversation_id": group.id},
+        )
+        return Response(
+            ConversationSerializer(group, context={"request": request}).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class ConversationDetailView(APIView):
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+
+    def _get_conv(self, conv_id, user):
+        conv = get_object_or_404(Conversation, id=conv_id)
+        membership = ConversationMember.objects.filter(
+            conversation=conv, user=user
+        ).first()
+        return conv, membership
+
+    def get(self, request, conv_id):
+        conv, membership = self._get_conv(conv_id, request.user)
+        if not membership:
+            return Response({"detail": "Forbidden."}, status=status.HTTP_403_FORBIDDEN)
+        return Response(ConversationSerializer(conv, context={"request": request}).data)
+
+    def patch(self, request, conv_id):
+        conv, membership = self._get_conv(conv_id, request.user)
+        if not membership or not conv.is_group:
+            return Response({"detail": "Forbidden."}, status=status.HTTP_403_FORBIDDEN)
+        if membership.role != "admin":
+            return Response(
+                {"detail": "Only group admins can update group info."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        if "name" in request.data and (request.data.get("name") or "").strip():
+            conv.name = request.data.get("name").strip()[:120]
+        if "description" in request.data:
+            conv.description = (request.data.get("description") or "").strip()[:280]
+        if "group_image" in request.FILES:
+            conv.group_image = request.FILES["group_image"]
+        conv.save()
+        _broadcast_to_conv_members(
+            conv.id,
+            {"type": "conversation_updated_event", "conversation_id": conv.id},
+        )
+        return Response(ConversationSerializer(conv, context={"request": request}).data)
+
+
+class GroupMembersView(APIView):
+    def post(self, request, conv_id):
+        conv = get_object_or_404(Conversation, id=conv_id, is_group=True)
+        me_member = ConversationMember.objects.filter(
+            conversation=conv, user=request.user
+        ).first()
+        if not me_member or me_member.role != "admin":
+            return Response(
+                {"detail": "Only group admins can add members."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        raw_ids = request.data.get("user_ids") or []
+        if request.data.get("user_id"):
+            raw_ids = [request.data.get("user_id")]
+        users = User.objects.filter(id__in=raw_ids, is_active=True)
+        for u in users:
+            ConversationMember.objects.get_or_create(
+                conversation=conv, user=u, defaults={"role": "member"}
+            )
+        _broadcast_to_conv_members(
+            conv.id,
+            {"type": "conversation_updated_event", "conversation_id": conv.id},
+        )
+        return Response(ConversationSerializer(conv, context={"request": request}).data)
+
+    def delete(self, request, conv_id, user_id):
+        conv = get_object_or_404(Conversation, id=conv_id, is_group=True)
+        me_member = ConversationMember.objects.filter(
+            conversation=conv, user=request.user
+        ).first()
+        if not me_member:
+            return Response({"detail": "Forbidden."}, status=status.HTTP_403_FORBIDDEN)
+        target_id = int(user_id)
+        if target_id != request.user.id and me_member.role != "admin":
+            return Response(
+                {"detail": "Only admins can remove other members."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        existing_member_ids = list(
+            ConversationMember.objects.filter(conversation=conv).values_list(
+                "user_id", flat=True
+            )
+        )
+        ConversationMember.objects.filter(conversation=conv, user_id=target_id).delete()
+
+        # Promote next member to admin if no admin remains
+        if not ConversationMember.objects.filter(conversation=conv, role="admin").exists():
+            next_member = ConversationMember.objects.filter(conversation=conv).first()
+            if next_member:
+                next_member.role = "admin"
+                next_member.save(update_fields=["role"])
+
+        for uid in existing_member_ids:
+            _broadcast(
+                f"user_{uid}",
+                {"type": "conversation_updated_event", "conversation_id": conv.id},
+            )
+        return Response({"removed": True, "user_id": target_id})
+
+
+class ConversationMessagesView(APIView):
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+
+    def _check_membership(self, conv_id, user):
+        conv = get_object_or_404(Conversation, id=conv_id)
+        if not ConversationMember.objects.filter(conversation=conv, user=user).exists():
+            return None
+        return conv
+
+    def get(self, request, conv_id):
+        conv = self._check_membership(conv_id, request.user)
+        if not conv:
+            return Response({"detail": "Forbidden."}, status=status.HTTP_403_FORBIDDEN)
+
+        search = (request.query_params.get("q") or "").strip()
+        qs = (
+            conv.messages.select_related(
+                "sender", "reply_to__sender", "call__caller", "call__receiver"
+            )
+            .prefetch_related("reactions__user")
+            .order_by("created_at")
+        )
+        if search:
+            qs = qs.filter(is_deleted=False).filter(
+                Q(content__icontains=search) | Q(media_name__icontains=search)
+            )
+
+        unread_qs = conv.messages.filter(is_read=False).exclude(sender=request.user)
+        read_ids = list(unread_qs.values_list("id", flat=True))
+        if read_ids and not search:
+            unread_qs.update(is_read=True)
+            other_ids = list(
+                conv.memberships.exclude(user=request.user).values_list("user_id", flat=True)
+            )
+            for oid in other_ids:
+                _broadcast(
+                    f"user_{oid}",
+                    {
+                        "type": "read_event",
+                        "conversation_id": conv.id,
+                        "reader_id": request.user.id,
+                        "message_ids": read_ids,
+                    },
+                )
+
+        serializer = MessageSerializer(qs, many=True, context={"request": request})
+        return Response(serializer.data)
+
+    def post(self, request, conv_id):
+        conv = self._check_membership(conv_id, request.user)
+        if not conv:
+            return Response({"detail": "Forbidden."}, status=status.HTTP_403_FORBIDDEN)
+
+        if not conv.is_group:
+            other_member = (
+                conv.memberships.exclude(user=request.user).select_related("user").first()
+            )
+            if other_member and is_blocked_either_way(request.user, other_member.user):
+                return Response(
+                    {"detail": "Messaging is disabled because one of you has blocked the other."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+        content = (request.data.get("content") or "").strip()
+        uploaded = request.FILES.get("media")
+        reply_to_id = request.data.get("reply_to_id")
+        try:
+            media_duration = max(0, int(float(request.data.get("media_duration") or 0)))
+        except (TypeError, ValueError):
+            media_duration = 0
+
+        if not content and not uploaded:
+            return Response(
+                {"detail": "Provide a message or attach a file."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        reply_obj = None
+        if reply_to_id:
+            reply_obj = Message.objects.filter(
+                id=reply_to_id, conversation=conv
+            ).first()
+
+        media_type = "text"
+        media_name = ""
+        media_size = 0
+        if uploaded:
+            content_type = (uploaded.content_type or "").lower()
+            media_name = uploaded.name
+            media_size = uploaded.size or 0
+            if content_type.startswith("image/"):
+                media_type = "image"
+            elif content_type.startswith("audio/") or media_name.endswith((".webm", ".ogg", ".m4a", ".mp3", ".wav")):
+                media_type = "audio" if content_type.startswith("audio/") else "file"
+            elif content_type.startswith("video/"):
+                media_type = "video"
+            else:
+                media_type = "file"
+
+        msg = Message.objects.create(
+            conversation=conv,
+            sender=request.user,
+            content=content,
+            media=uploaded,
+            media_type=media_type,
+            media_name=media_name,
+            media_size=media_size,
+            media_duration=media_duration,
+            reply_to=reply_obj,
+        )
+        conv.updated_at = timezone.now()
+        conv.save(update_fields=["updated_at"])
+
+        serialized = _serialize_message_full(msg.id, request=request)
+        _broadcast_to_conv_members(conv.id, {"type": "message_event", "message": serialized})
+        return Response(serialized, status=status.HTTP_201_CREATED)
+
+
+class MessageDetailView(APIView):
+    def patch(self, request, message_id):
+        msg = get_object_or_404(Message.objects.select_related("conversation"), id=message_id)
+        if msg.sender_id != request.user.id:
+            return Response(
+                {"detail": "You can only edit messages you sent."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        if msg.is_deleted or msg.media_type == "call":
+            return Response(
+                {"detail": "This message cannot be edited."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        new_content = (request.data.get("content") or "").strip()
+        if not new_content:
+            return Response(
+                {"detail": "Message content cannot be empty."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        msg.content = new_content
+        msg.is_edited = True
+        msg.edited_at = timezone.now()
+        msg.save(update_fields=["content", "is_edited", "edited_at"])
+
+        serialized = _serialize_message_full(msg.id, request=request)
+        _broadcast_to_conv_members(
+            msg.conversation_id,
+            {"type": "message_updated_event", "message": serialized},
+        )
+        return Response(serialized)
+
+    def delete(self, request, message_id):
+        msg = get_object_or_404(Message.objects.select_related("conversation"), id=message_id)
+        if msg.sender_id != request.user.id:
+            return Response(
+                {"detail": "You can only delete messages you sent."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        msg.is_deleted = True
+        msg.content = ""
+        msg.save(update_fields=["is_deleted", "content"])
+        MessageReaction.objects.filter(message=msg).delete()
+
+        _broadcast_to_conv_members(
+            msg.conversation_id,
+            {
+                "type": "message_deleted_event",
+                "conversation_id": msg.conversation_id,
+                "message_id": msg.id,
+            },
+        )
+        return Response({"id": msg.id, "is_deleted": True})
+
+
+class MessageReactView(APIView):
+    def post(self, request, message_id):
+        msg = get_object_or_404(Message, id=message_id)
+        if not ConversationMember.objects.filter(
+            conversation_id=msg.conversation_id, user=request.user
+        ).exists():
+            return Response({"detail": "Forbidden."}, status=status.HTTP_403_FORBIDDEN)
+        if msg.is_deleted or msg.media_type == "call":
+            return Response(
+                {"detail": "Cannot react to this message."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        emoji = (request.data.get("emoji") or "").strip()[:16]
+        if not emoji:
+            return Response({"detail": "Emoji is required."}, status=status.HTTP_400_BAD_REQUEST)
+
+        existing = MessageReaction.objects.filter(message=msg, user=request.user).first()
+        if existing and existing.emoji == emoji:
+            existing.delete()
+        elif existing:
+            existing.emoji = emoji
+            existing.save(update_fields=["emoji"])
+        else:
+            MessageReaction.objects.create(message=msg, user=request.user, emoji=emoji)
+
+        reactions = MessageReactionSerializer(
+            msg.reactions.select_related("user").all(), many=True
+        ).data
+        _broadcast_to_conv_members(
+            msg.conversation_id,
+            {
+                "type": "reaction_event",
+                "conversation_id": msg.conversation_id,
+                "message_id": msg.id,
+                "reactions": reactions,
+            },
+        )
+        return Response({"message_id": msg.id, "reactions": reactions})
+
+
+class CallHistoryView(APIView):
+    def get(self, request):
+        calls = (
+            Call.objects.filter(Q(caller=request.user) | Q(receiver=request.user))
+            .select_related("caller", "receiver")
+            .order_by("-started_at")[:60]
+        )
+        return Response(CallSerializer(calls, many=True, context={"request": request}).data)
+
+
+class BlockedUsersView(APIView):
+    def get(self, request):
+        entries = BlockedUser.objects.filter(blocker=request.user).select_related("blocked")
+        return Response(BlockedUserSerializer(entries, many=True, context={"request": request}).data)
+
+    def post(self, request):
+        user_id = request.data.get("user_id")
+        target = get_object_or_404(User, id=user_id)
+        if target.id == request.user.id:
+            return Response({"detail": "You cannot block yourself."}, status=status.HTTP_400_BAD_REQUEST)
+        entry, _ = BlockedUser.objects.get_or_create(blocker=request.user, blocked=target)
+        for uid in (request.user.id, target.id):
+            _broadcast(
+                f"user_{uid}",
+                {
+                    "type": "block_event",
+                    "blocker_id": request.user.id,
+                    "blocked_id": target.id,
+                    "is_blocked": True,
+                },
+            )
+        return Response(BlockedUserSerializer(entry, context={"request": request}).data, status=status.HTTP_201_CREATED)
+
+    def delete(self, request, user_id):
+        BlockedUser.objects.filter(blocker=request.user, blocked_id=user_id).delete()
+        for uid in (request.user.id, user_id):
+            _broadcast(
+                f"user_{uid}",
+                {
+                    "type": "block_event",
+                    "blocker_id": request.user.id,
+                    "blocked_id": int(user_id),
+                    "is_blocked": False,
+                },
+            )
+        return Response({"unblocked": True, "user_id": int(user_id)})

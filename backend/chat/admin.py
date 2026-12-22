@@ -1,0 +1,58 @@
+from django.contrib import admin
+from .models import (
+    BlockedUser,
+    Call,
+    Conversation,
+    ConversationMember,
+    Message,
+    MessageReaction,
+    User,
+)
+
+
+@admin.register(User)
+class UserAdmin(admin.ModelAdmin):
+    list_display = ("id", "phone", "name", "is_online", "last_seen", "created_at")
+    search_fields = ("phone", "name")
+
+
+@admin.register(Conversation)
+class ConversationAdmin(admin.ModelAdmin):
+    list_display = ("id", "is_group", "name", "created_by", "created_at", "updated_at")
+    list_filter = ("is_group",)
+
+
+@admin.register(ConversationMember)
+class ConversationMemberAdmin(admin.ModelAdmin):
+    list_display = ("id", "conversation", "user", "role", "joined_at")
+
+
+@admin.register(Message)
+class MessageAdmin(admin.ModelAdmin):
+    list_display = (
+        "id",
+        "conversation",
+        "sender",
+        "media_type",
+        "is_read",
+        "is_edited",
+        "is_deleted",
+        "created_at",
+    )
+    list_filter = ("media_type", "is_read", "is_edited", "is_deleted")
+
+
+@admin.register(MessageReaction)
+class MessageReactionAdmin(admin.ModelAdmin):
+    list_display = ("id", "message", "user", "emoji", "created_at")
+
+
+@admin.register(Call)
+class CallAdmin(admin.ModelAdmin):
+    list_display = ("id", "caller", "receiver", "call_type", "status", "started_at", "ended_at")
+    list_filter = ("call_type", "status")
+
+
+@admin.register(BlockedUser)
+class BlockedUserAdmin(admin.ModelAdmin):
+    list_display = ("id", "blocker", "blocked", "created_at")
