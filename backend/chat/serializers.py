@@ -42,6 +42,7 @@ class UserPublicSerializer(serializers.ModelSerializer):
 
 
 class RegisterSerializer(serializers.ModelSerializer):
+    phone = serializers.CharField(max_length=20)
     password = serializers.CharField(write_only=True, min_length=6)
     profile_image = serializers.ImageField(required=False, allow_null=True)
 
@@ -54,8 +55,13 @@ class RegisterSerializer(serializers.ModelSerializer):
         digits = "".join(ch for ch in normalized if ch.isdigit())
         if len(digits) < 7 or len(digits) > 15:
             raise serializers.ValidationError("Enter a valid mobile number (7–15 digits).")
-        if User.objects.filter(phone=normalized).exists():
-            raise serializers.ValidationError("This mobile number is already registered on ConnectX.")
+        exists = User.objects.filter(phone=normalized).exists()
+        if not exists and len(digits) >= 10:
+            exists = User.objects.filter(phone__endswith=digits[-10:]).exists()
+        if exists:
+            raise serializers.ValidationError(
+                "This mobile number is already registered on ConnectX. Please sign in instead."
+            )
         return normalized
 
     def create(self, validated_data):

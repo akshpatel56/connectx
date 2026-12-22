@@ -31,6 +31,7 @@ export default function AuthScreen({ onAuthenticated }) {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [phoneExists, setPhoneExists] = useState(false);
 
   const handleAvatarChange = (e) => {
     const file = e.target.files?.[0];
@@ -45,11 +46,13 @@ export default function AuthScreen({ onAuthenticated }) {
     setPhoneInput(num);
     setPassword("password123");
     setError("");
+    setPhoneExists(false);
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError("");
+    setPhoneExists(false);
     const cleaned = phoneInput.replace(/[^\d+]/g, "");
     const fullPhone = cleaned.startsWith("+") ? cleaned : `${countryCode}${cleaned}`;
 
@@ -80,7 +83,14 @@ export default function AuthScreen({ onAuthenticated }) {
       }
       onAuthenticated(data.user, data.tokens);
     } catch (err) {
-      setError(err.message || "Authentication failed. Please try again.");
+      const msg = err.message || "Authentication failed. Please try again.";
+      setError(msg);
+      if (
+        mode === "register" &&
+        /already (registered|exists)/i.test(msg)
+      ) {
+        setPhoneExists(true);
+      }
     } finally {
       setLoading(false);
     }
@@ -107,6 +117,7 @@ export default function AuthScreen({ onAuthenticated }) {
             onClick={() => {
               setMode("login");
               setError("");
+              setPhoneExists(false);
             }}
             className={`flex-1 py-2.5 text-sm font-semibold rounded-xl transition-all ${
               mode === "login"
@@ -121,6 +132,7 @@ export default function AuthScreen({ onAuthenticated }) {
             onClick={() => {
               setMode("register");
               setError("");
+              setPhoneExists(false);
             }}
             className={`flex-1 py-2.5 text-sm font-semibold rounded-xl transition-all ${
               mode === "register"
@@ -142,8 +154,21 @@ export default function AuthScreen({ onAuthenticated }) {
         </p>
 
         {error && (
-          <div className="mt-4 rounded-xl bg-rose-500/10 border border-rose-500/25 px-3.5 py-2.5 text-xs font-medium text-rose-500 dark:text-rose-400">
-            {error}
+          <div className="mt-4 rounded-xl bg-rose-500/10 border border-rose-500/25 px-3.5 py-2.5 text-xs font-medium text-rose-500 dark:text-rose-400 space-y-2">
+            <p>{error}</p>
+            {phoneExists && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMode("login");
+                  setError("");
+                  setPhoneExists(false);
+                }}
+                className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-cx-emerald text-white font-semibold hover:bg-[#029977] transition"
+              >
+                Switch to Sign In &rarr;
+              </button>
+            )}
           </div>
         )}
 
