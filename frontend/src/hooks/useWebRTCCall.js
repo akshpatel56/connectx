@@ -54,6 +54,7 @@ export function useWebRTCCall({ sendSignal, soundEnabled, onCallHistoryChanged, 
   const stopRingRef = useRef(null);
   const timerRef = useRef(null);
   const disconnectTimerRef = useRef(null);
+  const ringTimeoutRef = useRef(null);
   const callStateRef = useRef(null);
 
   useEffect(() => {
@@ -140,10 +141,18 @@ export function useWebRTCCall({ sendSignal, soundEnabled, onCallHistoryChanged, 
     }
   }, []);
 
+  const clearRingTimeout = useCallback(() => {
+    if (ringTimeoutRef.current) {
+      clearTimeout(ringTimeoutRef.current);
+      ringTimeoutRef.current = null;
+    }
+  }, []);
+
   const cleanupMedia = useCallback(() => {
     stopRing();
     stopTimer();
     clearDisconnectTimer();
+    clearRingTimeout();
     setAudioBlocked(false);
     if (pcRef.current) {
       pcRef.current.onicecandidate = null;
@@ -163,7 +172,7 @@ export function useWebRTCCall({ sendSignal, soundEnabled, onCallHistoryChanged, 
     if (localVideoRef.current) localVideoRef.current.srcObject = null;
     pendingCandidatesRef.current = [];
     pendingOfferSdpRef.current = null;
-  }, [clearDisconnectTimer, stopRing, stopTimer]);
+  }, [clearDisconnectTimer, clearRingTimeout, stopRing, stopTimer]);
 
   const finishCall = useCallback(
     (reasonText = "Call ended") => {
@@ -351,13 +360,28 @@ export function useWebRTCCall({ sendSignal, soundEnabled, onCallHistoryChanged, 
           stopRing();
           stopRingRef.current = startRingtone("outgoing");
         }
+
+        // Ring for 45 seconds before marking as "No answer"
+        clearRingTimeout();
+        ringTimeoutRef.current = setTimeout(() => {
+          const cur = callStateRef.current;
+          if (cur && cur.direction === "outgoing" && cur.status === "calling") {
+            sendSignal({
+              type: "call.end",
+              target_user_id: cur.peer?.id,
+              call_id: cur.callId,
+              reason: "cancelled",
+            });
+            finishCall("No answer");
+          }
+        }, 45000);
       } catch (err) {
         cleanupMedia();
         setCallState(null);
         onToast?.(err.message || "Unable to start call.", "error");
       }
     },
-    [attachStream, cleanupMedia, createPeerConnection, onToast, sendSignal, soundEnabled, stopRing]
+    [attachStream, cleanupMedia, clearRingTimeout, createPeerConnection, finishCall, onToast, sendSignal, soundEnabled, stopRing]
   );
 
   const acceptCall = useCallback(async () => {
@@ -536,6 +560,7 @@ export function useWebRTCCall({ sendSignal, soundEnabled, onCallHistoryChanged, 
 
       if (type === "call.answer") {
         stopRing();
+        clearRingTimeout();
         const pc = pcRef.current;
         if (pc && data.sdp) {
           try {
@@ -588,7 +613,7 @@ export function useWebRTCCall({ sendSignal, soundEnabled, onCallHistoryChanged, 
         finishCall("Call ended");
       }
     },
-    [cleanupMedia, finishCall, onToast, sendSignal, soundEnabled, startDurationTimer, stopRing, syncAllMediaElements]
+    [cleanupMedia, clearRingTimeout, finishCall, onToast, sendSignal, soundEnabled, startDurationTimer, stopRing, syncAllMediaElements]
   );
 
   useEffect(() => {

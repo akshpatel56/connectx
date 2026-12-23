@@ -1,4 +1,5 @@
 import json
+import time
 from channels.db import database_sync_to_async
 from channels.generic.websocket import AsyncWebsocketConsumer
 from django.db.models import Count
@@ -16,6 +17,11 @@ from .serializers import CallSerializer, MessageSerializer
 
 # Track active socket counts per user for multi-tab presence accuracy
 ACTIVE_USER_CONNECTIONS: dict[int, int] = {}
+
+# Hold active ringing offers briefly (45s) so reconnecting mobile tabs still ring
+PENDING_CALL_OFFERS: dict[int, dict] = {}
+PENDING_CALL_ICE: dict[int, list] = {}
+PENDING_CALL_TTL_SECONDS = 45
 
 
 class ConnectXConsumer(AsyncWebsocketConsumer):
@@ -46,6 +52,17 @@ class ConnectXConsumer(AsyncWebsocketConsumer):
                     "last_seen": timezone.now().isoformat(),
                 },
             )
+
+        # If someone is actively ringing this user while their phone reconnected, deliver ring immediately!
+        pending = PENDING_CALL_OFFERS.get(user.id)
+        if pending:
+            if time.monotonic() - pending.get("ts", 0) <= PENDING_CALL_TTL_SECONDS:
+                await self.send(text_data=json.dumps(pending["payload"]))
+                for cand_payload in PENDING_CALL_ICE.get(pending["payload"].get("call_id"), []):
+                    await self.send(text_data=json.dumps(cand_payload))
+            else:
+                PENDING_CALL_OFFERS.pop(user.id, None)
+                PENDING_CALL_ICE.pop(pending["payload"].get("call_id"), None)
 
     async def disconnect(self, close_code):
         user = getattr(self, "user", None)
@@ -208,41 +225,58 @@ class ConnectXConsumer(AsyncWebsocketConsumer):
                         },
                     )
 
-            if target_id not in ACTIVE_USER_CONNECTIONS:
-                updated_msg, m_ids = await self.update_call_status(call_id, "missed")
-                if updated_msg:
-                    for uid in m_ids:
-                        await self.channel_layer.group_send(
-                            f"user_{uid}",
-                            {"type": "message_updated_event", "message": updated_msg},
-                        )
-                await self.send(
-                    text_data=json.dumps(
-                        {
-                            "type": "call.unavailable",
-                            "call_id": call_id,
-                            "target_user_id": target_id,
-                            "message": "User is currently offline.",
-                        }
-                    )
-                )
-                return
+            offer_payload = {
+                "type": "call.offer",
+                "call_id": call_id,
+                "call_type": call_type,
+                "call": call_data,
+                "from_user": call_data["caller"],
+                "sdp": data.get("sdp"),
+            }
 
+            # Store pending offer for 45s so even if recipient's phone/tab is reconnecting, it STILL rings!
+            PENDING_CALL_OFFERS[target_id] = {
+                "ts": time.monotonic(),
+                "call_id": call_id,
+                "payload": offer_payload,
+            }
+            PENDING_CALL_ICE[call_id] = []
+
+            # Always send call.offer immediately (never abort early with "User is offline")
             await self.channel_layer.group_send(
                 f"user_{target_id}",
                 {
                     "type": "call_signal_event",
-                    "payload": {
-                        "type": "call.offer",
-                        "call_id": call_id,
-                        "call_type": call_type,
-                        "call": call_data,
-                        "from_user": call_data["caller"],
-                        "sdp": data.get("sdp"),
-                    },
+                    "payload": offer_payload,
                 },
             )
             return
+
+        if event_type == "call.ice" and call_id:
+            ice_payload = {
+                "type": event_type,
+                "call_id": call_id,
+                "from_user_id": self.user.id,
+                "sdp": data.get("sdp"),
+                "candidate": data.get("candidate"),
+                "reason": data.get("reason"),
+            }
+            if call_id in PENDING_CALL_ICE and len(PENDING_CALL_ICE[call_id]) < 40:
+                PENDING_CALL_ICE[call_id].append(ice_payload)
+            await self.channel_layer.group_send(
+                f"user_{target_id}",
+                {"type": "call_signal_event", "payload": ice_payload},
+            )
+            return
+
+        # Clear pending ring offer on answer / reject / busy / end
+        if event_type in ("call.answer", "call.reject", "call.busy", "call.end"):
+            for uid in (self.user.id, target_id):
+                pend = PENDING_CALL_OFFERS.get(uid)
+                if pend and (not call_id or pend.get("call_id") == call_id):
+                    PENDING_CALL_OFFERS.pop(uid, None)
+            if call_id:
+                PENDING_CALL_ICE.pop(call_id, None)
 
         updated_msg = None
         m_ids = []

@@ -61,7 +61,7 @@ export function useConnectXSocket(token, onEvent) {
         if (stopped) return;
         setStatus("disconnected");
         if (evt.code !== 4001) {
-          reconnectTimerRef.current = setTimeout(connect, 2500);
+          reconnectTimerRef.current = setTimeout(connect, 1200);
         }
       };
 
@@ -70,10 +70,29 @@ export function useConnectXSocket(token, onEvent) {
       };
     };
 
+    const ensureConnected = () => {
+      if (stopped) return;
+      if (!wsRef.current || wsRef.current.readyState === WebSocket.CLOSED) {
+        if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+        connect();
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") ensureConnected();
+    };
+
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("online", ensureConnected);
+    window.addEventListener("focus", ensureConnected);
+
     connect();
 
     return () => {
       stopped = true;
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("online", ensureConnected);
+      window.removeEventListener("focus", ensureConnected);
       if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
       if (pingTimerRef.current) clearInterval(pingTimerRef.current);
       if (wsRef.current) {
