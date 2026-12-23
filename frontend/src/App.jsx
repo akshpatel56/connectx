@@ -262,7 +262,9 @@ export default function App() {
           if (!list) return prev;
           return {
             ...prev,
-            [convId]: list.map((m) => (m.id === msg.id ? msg : m)),
+            [convId]: list.map((m) =>
+              m.id === msg.id ? { ...msg, is_starred: m.is_starred } : m
+            ),
           };
         });
         setConversations((prev) =>
@@ -635,9 +637,97 @@ export default function App() {
     async (messageId) => {
       try {
         await api.deleteMessage(messageId);
-        pushToast("Message deleted", "info");
+        pushToast("Message deleted for everyone", "info");
       } catch (err) {
         pushToast(err.message || "Could not delete message.", "error");
+      }
+    },
+    [pushToast]
+  );
+
+  const handleDeleteForMe = useCallback(
+    async (messageId) => {
+      try {
+        await api.deleteForMe(messageId);
+        setMessagesByConv((prev) => {
+          if (!activeConvId) return prev;
+          return {
+            ...prev,
+            [activeConvId]: (prev[activeConvId] || []).filter((m) => m.id !== messageId),
+          };
+        });
+        pushToast("Message deleted for you", "info");
+      } catch (err) {
+        pushToast(err.message || "Could not delete message.", "error");
+      }
+    },
+    [activeConvId, pushToast]
+  );
+
+  const handleToggleStar = useCallback(
+    async (messageId) => {
+      try {
+        const res = await api.toggleStarMessage(messageId);
+        setMessagesByConv((prev) => {
+          if (!activeConvId) return prev;
+          return {
+            ...prev,
+            [activeConvId]: (prev[activeConvId] || []).map((m) =>
+              m.id === messageId ? { ...m, is_starred: res.is_starred } : m
+            ),
+          };
+        });
+        pushToast(res.is_starred ? "Message starred" : "Star removed", "success");
+      } catch (err) {
+        pushToast(err.message || "Could not star message.", "error");
+      }
+    },
+    [activeConvId, pushToast]
+  );
+
+  const handleTogglePin = useCallback(
+    async (messageId) => {
+      try {
+        const updated = await api.togglePinMessage(messageId);
+        setMessagesByConv((prev) => {
+          if (!activeConvId) return prev;
+          return {
+            ...prev,
+            [activeConvId]: (prev[activeConvId] || []).map((m) =>
+              m.id === messageId ? updated : m
+            ),
+          };
+        });
+        pushToast(updated.is_pinned ? "Message pinned" : "Message unpinned", "success");
+      } catch (err) {
+        pushToast(err.message || "Could not pin message.", "error");
+      }
+    },
+    [activeConvId, pushToast]
+  );
+
+  const handleForwardMessage = useCallback(
+    async (messageId, targetConvIds) => {
+      try {
+        const res = await api.forwardMessage(messageId, targetConvIds);
+        pushToast(
+          `Forwarded to ${res.forwarded_count} chat${res.forwarded_count === 1 ? "" : "s"}`,
+          "success"
+        );
+      } catch (err) {
+        pushToast(err.message || "Could not forward message.", "error");
+      }
+    },
+    [pushToast]
+  );
+
+  const handleTranslateMessage = useCallback(
+    async (messageId, targetLang) => {
+      try {
+        return await api.translateMessage(messageId, targetLang);
+      } catch (err) {
+        pushToast(err.message || "Translation unavailable.", "error");
+        return null;
       }
     },
     [pushToast]
@@ -929,6 +1019,7 @@ export default function App() {
               <div className="flex-1 min-w-0 h-full">
                 <ChatWindow
                   conversation={activeConversation}
+                  conversations={conversations}
                   messages={messagesByConv[activeConversation.id] || []}
                   currentUserId={user.id}
                   typingState={typingMap[activeConversation.id]}
@@ -938,6 +1029,11 @@ export default function App() {
                   onReactMessage={handleReactMessage}
                   onTypingChange={handleTypingChange}
                   onDeleteMessage={handleDeleteMessage}
+                  onDeleteForMe={handleDeleteForMe}
+                  onToggleStar={handleToggleStar}
+                  onTogglePin={handleTogglePin}
+                  onForwardMessage={handleForwardMessage}
+                  onTranslateMessage={handleTranslateMessage}
                   onClearChat={() => setConfirmClearChat(true)}
                   onDeleteChat={() => setDeleteTargetConv(activeConversation)}
                   onStartCall={startCall}

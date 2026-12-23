@@ -1,4 +1,6 @@
 import json
+import urllib.parse
+import urllib.request
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
 from django.db.models import Count, Q
@@ -15,9 +17,11 @@ from .models import (
     Call,
     Conversation,
     ConversationMember,
+    HiddenMessage,
     Message,
     MessageReaction,
     SavedContact,
+    StarredMessage,
     User,
     get_or_create_direct_conversation,
     normalize_phone,
@@ -509,8 +513,12 @@ class ConversationMessagesView(APIView):
             return Response({"detail": "Forbidden."}, status=status.HTTP_403_FORBIDDEN)
 
         search = (request.query_params.get("q") or "").strip()
+        hidden_ids = HiddenMessage.objects.filter(user=request.user).values_list(
+            "message_id", flat=True
+        )
         qs = (
-            conv.messages.select_related(
+            conv.messages.exclude(id__in=hidden_ids)
+            .select_related(
                 "sender", "reply_to__sender", "call__caller", "call__receiver"
             )
             .prefetch_related("reactions__user")
@@ -521,7 +529,7 @@ class ConversationMessagesView(APIView):
                 Q(content__icontains=search) | Q(media_name__icontains=search)
             )
 
-        unread_qs = conv.messages.filter(is_read=False).exclude(sender=request.user)
+        unread_qs = conv.messages.exclude(id__in=hidden_ids).filter(is_read=False).exclude(sender=request.user)
         read_ids = list(unread_qs.values_list("id", flat=True))
         if read_ids and not search:
             unread_qs.update(is_read=True)
@@ -539,7 +547,14 @@ class ConversationMessagesView(APIView):
                     },
                 )
 
-        serializer = MessageSerializer(qs, many=True, context={"request": request})
+        starred_ids = set(
+            StarredMessage.objects.filter(
+                user=request.user, message__conversation=conv
+            ).values_list("message_id", flat=True)
+        )
+        serializer = MessageSerializer(
+            qs, many=True, context={"request": request, "starred_ids": starred_ids}
+        )
         return Response(serializer.data)
 
     def post(self, request, conv_id):
@@ -740,6 +755,197 @@ class MessageReactView(APIView):
             },
         )
         return Response({"message_id": msg.id, "reactions": reactions})
+
+
+class MessageDeleteForMeView(APIView):
+    """WhatsApp-style 'Delete for me': hides any message only for the current user."""
+
+    def post(self, request, message_id):
+        msg = get_object_or_404(Message, id=message_id)
+        if not ConversationMember.objects.filter(
+            conversation_id=msg.conversation_id, user=request.user
+        ).exists():
+            return Response({"detail": "Forbidden."}, status=status.HTTP_403_FORBIDDEN)
+        HiddenMessage.objects.get_or_create(user=request.user, message=msg)
+        StarredMessage.objects.filter(user=request.user, message=msg).delete()
+        return Response({"message_id": msg.id, "hidden_for_me": True})
+
+
+class MessageStarView(APIView):
+    """Toggle Star / Unstar on a message for the current user."""
+
+    def post(self, request, message_id):
+        msg = get_object_or_404(Message, id=message_id)
+        if not ConversationMember.objects.filter(
+            conversation_id=msg.conversation_id, user=request.user
+        ).exists():
+            return Response({"detail": "Forbidden."}, status=status.HTTP_403_FORBIDDEN)
+        if msg.is_deleted:
+            return Response(
+                {"detail": "Cannot star a deleted message."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        existing = StarredMessage.objects.filter(user=request.user, message=msg).first()
+        if existing:
+            existing.delete()
+            is_starred = False
+        else:
+            StarredMessage.objects.create(user=request.user, message=msg)
+            is_starred = True
+        return Response({"message_id": msg.id, "is_starred": is_starred})
+
+
+class MessagePinView(APIView):
+    """Pin or unpin a message in a conversation (real-time for all members)."""
+
+    def post(self, request, message_id):
+        msg = get_object_or_404(Message, id=message_id)
+        if not ConversationMember.objects.filter(
+            conversation_id=msg.conversation_id, user=request.user
+        ).exists():
+            return Response({"detail": "Forbidden."}, status=status.HTTP_403_FORBIDDEN)
+        if msg.is_deleted:
+            return Response(
+                {"detail": "Cannot pin a deleted message."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if msg.is_pinned:
+            msg.is_pinned = False
+            msg.pinned_at = None
+            msg.pinned_by = None
+        else:
+            msg.is_pinned = True
+            msg.pinned_at = timezone.now()
+            msg.pinned_by = request.user
+        msg.save(update_fields=["is_pinned", "pinned_at", "pinned_by"])
+
+        serialized = _serialize_message_full(msg.id, request=request)
+        _broadcast_to_conv_members(
+            msg.conversation_id,
+            {"type": "message_updated_event", "message": serialized},
+        )
+        return Response(serialized)
+
+
+class MessageForwardView(APIView):
+    """Forward a message to one or more conversations."""
+
+    def post(self, request, message_id):
+        original = get_object_or_404(Message, id=message_id)
+        if not ConversationMember.objects.filter(
+            conversation_id=original.conversation_id, user=request.user
+        ).exists():
+            return Response({"detail": "Forbidden."}, status=status.HTTP_403_FORBIDDEN)
+        if original.is_deleted or original.media_type == "call":
+            return Response(
+                {"detail": "Cannot forward this message."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        target_ids = request.data.get("conversation_ids") or []
+        if not target_ids:
+            return Response(
+                {"detail": "Select at least one chat to forward to."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        forwarded = []
+        for cid in target_ids[:10]:
+            try:
+                cid = int(cid)
+            except (TypeError, ValueError):
+                continue
+            conv = Conversation.objects.filter(id=cid).first()
+            if not conv or not ConversationMember.objects.filter(
+                conversation=conv, user=request.user
+            ).exists():
+                continue
+            if not conv.is_group:
+                other = conv.memberships.exclude(user=request.user).select_related("user").first()
+                if other and is_blocked_either_way(request.user, other.user):
+                    continue
+
+            new_msg = Message.objects.create(
+                conversation=conv,
+                sender=request.user,
+                content=original.content,
+                media=original.media,
+                media_type=original.media_type,
+                media_name=original.media_name,
+                media_size=original.media_size,
+                media_duration=original.media_duration,
+                is_forwarded=True,
+            )
+            conv.updated_at = timezone.now()
+            conv.save(update_fields=["updated_at"])
+            serialized = _serialize_message_full(new_msg.id, request=request)
+            _broadcast_to_conv_members(
+                conv.id, {"type": "message_event", "message": serialized}
+            )
+            forwarded.append(serialized)
+
+        return Response({"forwarded_count": len(forwarded), "messages": forwarded}, status=status.HTTP_201_CREATED)
+
+
+class MessageTranslateView(APIView):
+    """Translate a message server-side via free Google Translate endpoint (no API key needed)."""
+
+    def post(self, request, message_id):
+        msg = get_object_or_404(Message, id=message_id)
+        if not ConversationMember.objects.filter(
+            conversation_id=msg.conversation_id, user=request.user
+        ).exists():
+            return Response({"detail": "Forbidden."}, status=status.HTTP_403_FORBIDDEN)
+        if msg.is_deleted or not (msg.content or "").strip():
+            return Response(
+                {"detail": "No text to translate."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        target_lang = (request.data.get("target_lang") or "en").strip()[:10]
+        encoded = urllib.parse.quote(msg.content)
+        url = (
+            "https://translate.googleapis.com/translate_a/single"
+            f"?client=gtx&sl=auto&tl={urllib.parse.quote(target_lang)}&dt=t&q={encoded}"
+        )
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            translated = "".join(part[0] for part in data[0] if part and part[0])
+            source_lang = data[2] if len(data) > 2 else "auto"
+            return Response(
+                {
+                    "message_id": msg.id,
+                    "translated_text": translated,
+                    "source_lang": source_lang,
+                    "target_lang": target_lang,
+                }
+            )
+        except Exception:
+            return Response(
+                {"detail": "Translation service is temporarily unavailable."},
+                status=status.HTTP_502_BAD_GATEWAY,
+            )
+
+
+class StarredMessagesView(APIView):
+    def get(self, request):
+        starred = (
+            StarredMessage.objects.filter(user=request.user, message__is_deleted=False)
+            .select_related("message__sender", "message__reply_to__sender")
+            .prefetch_related("message__reactions__user")
+            .order_by("-created_at")[:100]
+        )
+        msgs = [s.message for s in starred]
+        starred_ids = {m.id for m in msgs}
+        return Response(
+            MessageSerializer(
+                msgs, many=True, context={"request": request, "starred_ids": starred_ids}
+            ).data
+        )
 
 
 class CallHistoryView(APIView):

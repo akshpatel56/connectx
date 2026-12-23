@@ -4,9 +4,11 @@ from .models import (
     Call,
     Conversation,
     ConversationMember,
+    HiddenMessage,
     Message,
     MessageReaction,
     SavedContact,
+    StarredMessage,
     User,
 )
 
@@ -63,3 +65,13 @@ class BlockedUserAdmin(admin.ModelAdmin):
 class SavedContactAdmin(admin.ModelAdmin):
     list_display = ("id", "owner", "contact_user", "nickname", "created_at")
     search_fields = ("owner__phone", "contact_user__phone", "nickname")
+
+
+@admin.register(StarredMessage)
+class StarredMessageAdmin(admin.ModelAdmin):
+    list_display = ("id", "user", "message", "created_at")
+
+
+@admin.register(HiddenMessage)
+class HiddenMessageAdmin(admin.ModelAdmin):
+    list_display = ("id", "user", "message", "created_at")

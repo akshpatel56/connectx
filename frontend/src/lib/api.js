@@ -194,6 +194,29 @@ export const api = {
     apiFetch(`/messages/${messageId}/`, {
       method: "DELETE",
     }),
+  deleteForMe: (messageId) =>
+    apiFetch(`/messages/${messageId}/delete-for-me/`, {
+      method: "POST",
+    }),
+  toggleStarMessage: (messageId) =>
+    apiFetch(`/messages/${messageId}/star/`, {
+      method: "POST",
+    }),
+  togglePinMessage: (messageId) =>
+    apiFetch(`/messages/${messageId}/pin/`, {
+      method: "POST",
+    }),
+  forwardMessage: (messageId, conversationIds) =>
+    apiFetch(`/messages/${messageId}/forward/`, {
+      method: "POST",
+      body: JSON.stringify({ conversation_ids: conversationIds }),
+    }),
+  translateMessage: (messageId, targetLang = "en") =>
+    apiFetch(`/messages/${messageId}/translate/`, {
+      method: "POST",
+      body: JSON.stringify({ target_lang: targetLang }),
+    }),
+  getStarredMessages: () => apiFetch("/messages/starred/"),
   reactMessage: (messageId, emoji) =>
     apiFetch(`/messages/${messageId}/react/`, {
       method: "POST",

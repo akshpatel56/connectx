@@ -4,13 +4,19 @@ import {
   Ban,
   Check,
   CheckCheck,
+  ChevronDown,
+  ChevronRight,
   Copy,
   Download,
   Eraser,
   FileText,
   Film,
+  Forward,
   Image as ImageIcon,
+  Info,
+  Languages,
   Mic,
+  MoreHorizontal,
   MoreVertical,
   Paperclip,
   Pencil,
@@ -18,11 +24,14 @@ import {
   PhoneIncoming,
   PhoneMissed,
   PhoneOutgoing,
+  Pin,
+  PinOff,
   Reply,
   Search,
   Send,
   ShieldAlert,
   Smile,
+  Star,
   Trash2,
   UploadCloud,
   User,
@@ -32,6 +41,12 @@ import {
 } from "lucide-react";
 import Avatar from "./Avatar";
 import VoiceNotePlayer from "./VoiceNotePlayer";
+import {
+  DeleteMessageModal,
+  ForwardMessageModal,
+  MessageInfoModal,
+  TranslateMessageModal,
+} from "./MessageModals";
 import {
   formatBytes,
   formatDateDivider,
@@ -73,6 +88,7 @@ function summarizeMedia(msg) {
 
 export default function ChatWindow({
   conversation,
+  conversations = [],
   messages,
   currentUserId,
   typingState,
@@ -82,6 +98,11 @@ export default function ChatWindow({
   onReactMessage,
   onTypingChange,
   onDeleteMessage,
+  onDeleteForMe,
+  onToggleStar,
+  onTogglePin,
+  onForwardMessage,
+  onTranslateMessage,
   onClearChat,
   onDeleteChat,
   onStartCall,
@@ -104,6 +125,13 @@ export default function ChatWindow({
   const [editingMsg, setEditingMsg] = useState(null);
   const [reactionPickerMsgId, setReactionPickerMsgId] = useState(null);
   const [activeMsgMenuId, setActiveMsgMenuId] = useState(null);
+  const [showMoreInMenu, setShowMoreInMenu] = useState(false);
+  const [deleteModalMsg, setDeleteModalMsg] = useState(null);
+  const [infoModalMsg, setInfoModalMsg] = useState(null);
+  const [forwardModalMsg, setForwardModalMsg] = useState(null);
+  const [translateModalMsg, setTranslateModalMsg] = useState(null);
+  const [translations, setTranslations] = useState({});
+  const [translatingId, setTranslatingId] = useState(null);
   const [dragActive, setDragActive] = useState(false);
 
   // Voice recording state
@@ -158,6 +186,11 @@ export default function ChatWindow({
     setEditingMsg(null);
     setReactionPickerMsgId(null);
     setActiveMsgMenuId(null);
+    setShowMoreInMenu(false);
+    setDeleteModalMsg(null);
+    setInfoModalMsg(null);
+    setForwardModalMsg(null);
+    setTranslateModalMsg(null);
     if (typingTimeoutRef.current) {
       clearTimeout(typingTimeoutRef.current);
       typingTimeoutRef.current = null;
@@ -453,7 +486,10 @@ export default function ChatWindow({
       className="flex flex-col h-full w-full relative overflow-hidden"
       onClick={() => {
         if (reactionPickerMsgId) setReactionPickerMsgId(null);
-        if (activeMsgMenuId) setActiveMsgMenuId(null);
+        if (activeMsgMenuId) {
+          setActiveMsgMenuId(null);
+          setShowMoreInMenu(false);
+        }
         if (showMenu) setShowMenu(false);
         if (showEmoji) setShowEmoji(false);
         if (showAttach) setShowAttach(false);
@@ -648,6 +684,39 @@ export default function ChatWindow({
         </div>
       </header>
 
+      {/* Pinned Message Banner (WhatsApp style) */}
+      {(() => {
+        const pinned = [...messages]
+          .filter((m) => m.is_pinned && !m.is_deleted)
+          .sort((a, b) => new Date(b.pinned_at || b.created_at) - new Date(a.pinned_at || a.created_at))[0];
+        if (!pinned) return null;
+        return (
+          <div className="px-3 sm:px-4 py-2 bg-cx-elevated border-b border-cx-border flex items-center gap-2.5 z-10 animate-fade-in">
+            <Pin className="w-3.5 h-3.5 text-cx-emerald shrink-0 rotate-45" />
+            <button
+              type="button"
+              onClick={() => scrollToMessage(pinned.id)}
+              className="flex-1 min-w-0 text-left"
+            >
+              <div className="text-[10.5px] font-bold text-cx-emerald">
+                Pinned message
+              </div>
+              <div className="text-xs text-cx-muted truncate">
+                {summarizeMedia(pinned)}
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => onTogglePin?.(pinned.id)}
+              title="Unpin message"
+              className="w-7 h-7 rounded-lg hover:bg-cx-hover flex items-center justify-center text-cx-subtle hover:text-cx-ink shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        );
+      })()}
+
       {/* Collapsible in-chat search */}
       {searchOpen && (
         <div className="px-4 py-2 bg-cx-panel border-b border-cx-border flex items-center gap-2 z-10 animate-fade-in">
@@ -791,86 +860,234 @@ export default function ChatWindow({
                     if (e.target.closest("a,button,video,audio")) return;
                     e.stopPropagation();
                     setReactionPickerMsgId(null);
+                    setShowMoreInMenu(false);
                     setActiveMsgMenuId((prev) => (prev === msg.id ? null : msg.id));
                   }}
-                  className={`relative max-w-[86%] sm:max-w-[70%] lg:max-w-[60%] rounded-2xl px-3.5 py-2 shadow-sm transition ${
+                  className={`relative max-w-[86%] sm:max-w-[70%] lg:max-w-[60%] rounded-2xl px-3.5 py-2 shadow-sm transition cursor-pointer ${
                     isMine
                       ? "bg-cx-out rounded-tr-sm text-[#111b21] dark:text-[#e9edef]"
                       : "bg-cx-in rounded-tl-sm text-cx-ink border border-cx-border/50"
                   }`}
                 >
-                  {/* Hover (desktop) & Tap (mobile) Action Toolbar */}
+                  {/* Subtle chevron trigger on hover (desktop) */}
                   {!isDeleted && msg.id && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setReactionPickerMsgId(null);
+                        setShowMoreInMenu(false);
+                        setActiveMsgMenuId((prev) => (prev === msg.id ? null : msg.id));
+                      }}
+                      title="Message options"
+                      className={`absolute top-1 right-1 w-6 h-6 rounded-full flex items-center justify-center bg-black/15 dark:bg-black/35 text-current backdrop-blur-sm transition z-10 ${
+                        activeMsgMenuId === msg.id
+                          ? "opacity-100"
+                          : "opacity-0 group-hover:opacity-100 focus:opacity-100"
+                      }`}
+                    >
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+
+                  {/* Full WhatsApp-style Message Action Menu */}
+                  {!isDeleted && msg.id && activeMsgMenuId === msg.id && (
                     <div
                       onClick={(e) => e.stopPropagation()}
-                      className={`absolute -top-4 transition z-20 flex items-center gap-0.5 rounded-xl bg-cx-panel border border-cx-border shadow-soft px-1.5 py-1 ${
-                        activeMsgMenuId === msg.id
-                          ? "opacity-100 pointer-events-auto"
-                          : "opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto"
-                      } ${isMine ? "right-1" : "left-1"}`}
+                      className={`absolute top-7 z-40 w-52 max-w-[calc(100vw-32px)] rounded-2xl bg-cx-panel border border-cx-border shadow-glass py-1.5 text-cx-ink animate-slide-up ${
+                        isMine ? "right-0" : "left-0"
+                      }`}
                     >
+                      {/* Quick Reactions Strip */}
+                      <div className="px-2 pb-1.5 mb-1 border-b border-cx-border flex items-center justify-between gap-0.5">
+                        {REACTION_EMOJIS.map((em) => (
+                          <button
+                            key={em}
+                            type="button"
+                            onClick={() => {
+                              setActiveMsgMenuId(null);
+                              onReactMessage(msg.id, em);
+                            }}
+                            className="w-6 h-6 rounded-full hover:bg-cx-hover hover:scale-125 flex items-center justify-center text-sm transition"
+                          >
+                            {em}
+                          </button>
+                        ))}
+                      </div>
+
                       <button
                         type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setReactionPickerMsgId((id) => (id === msg.id ? null : msg.id));
-                        }}
-                        title="React"
-                        className="w-6 h-6 rounded-lg hover:bg-cx-hover flex items-center justify-center text-cx-muted hover:text-amber-400"
-                      >
-                        <Smile className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
+                        onClick={() => {
+                          setActiveMsgMenuId(null);
                           startReply(msg);
                         }}
-                        title="Reply"
-                        className="w-6 h-6 rounded-lg hover:bg-cx-hover flex items-center justify-center text-cx-muted hover:text-cx-emerald"
+                        className="w-full px-3.5 py-2 text-left text-xs font-medium hover:bg-cx-hover flex items-center gap-2.5"
                       >
-                        <Reply className="w-3.5 h-3.5" />
+                        <Reply className="w-4 h-4 text-cx-emerald" />
+                        Reply
                       </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveMsgMenuId(null);
+                          setForwardModalMsg(msg);
+                        }}
+                        className="w-full px-3.5 py-2 text-left text-xs font-medium hover:bg-cx-hover flex items-center gap-2.5"
+                      >
+                        <Forward className="w-4 h-4 text-sky-400" />
+                        Forward
+                      </button>
+
                       {msg.content && (
                         <button
                           type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
+                          onClick={() => {
                             navigator.clipboard?.writeText(msg.content);
-                            onToast?.("Copied!", "success");
+                            setActiveMsgMenuId(null);
+                            onToast?.("Copied to clipboard", "success");
                           }}
-                          title="Copy"
-                          className="w-6 h-6 rounded-lg hover:bg-cx-hover flex items-center justify-center text-cx-muted hover:text-cx-ink"
+                          className="w-full px-3.5 py-2 text-left text-xs font-medium hover:bg-cx-hover flex items-center gap-2.5"
                         >
-                          <Copy className="w-3 h-3" />
+                          <Copy className="w-4 h-4 text-cx-muted" />
+                          Copy
                         </button>
                       )}
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveMsgMenuId(null);
+                          setInfoModalMsg(msg);
+                        }}
+                        className="w-full px-3.5 py-2 text-left text-xs font-medium hover:bg-cx-hover flex items-center gap-2.5"
+                      >
+                        <Info className="w-4 h-4 text-cx-muted" />
+                        Info
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveMsgMenuId(null);
+                          onToggleStar?.(msg.id);
+                        }}
+                        className="w-full px-3.5 py-2 text-left text-xs font-medium hover:bg-cx-hover flex items-center gap-2.5"
+                      >
+                        <Star
+                          className={`w-4 h-4 ${
+                            msg.is_starred ? "text-amber-400 fill-amber-400" : "text-amber-400"
+                          }`}
+                        />
+                        {msg.is_starred ? "Unstar" : "Star"}
+                      </button>
+
                       {isMine && msg.media_type === "text" && (
                         <button
                           type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
+                          onClick={() => {
+                            setActiveMsgMenuId(null);
                             startEdit(msg);
                           }}
-                          title="Edit message"
-                          className="w-6 h-6 rounded-lg hover:bg-cx-hover flex items-center justify-center text-cx-muted hover:text-sky-400"
+                          className="w-full px-3.5 py-2 text-left text-xs font-medium hover:bg-cx-hover flex items-center gap-2.5"
                         >
-                          <Pencil className="w-3 h-3" />
+                          <Pencil className="w-4 h-4 text-sky-400" />
+                          Edit
                         </button>
                       )}
-                      {isMine && (
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveMsgMenuId(null);
+                          setDeleteModalMsg(msg);
+                        }}
+                        className="w-full px-3.5 py-2 text-left text-xs font-medium hover:bg-cx-hover flex items-center gap-2.5 text-rose-400"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                        Delete
+                      </button>
+
+                      {/* More Submenu Toggle */}
+                      <div className="border-t border-cx-border mt-1 pt-1">
                         <button
                           type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onDeleteMessage(msg.id);
-                          }}
-                          title="Delete message"
-                          className="w-6 h-6 rounded-lg hover:bg-rose-500 flex items-center justify-center text-rose-400 hover:text-white transition"
+                          onClick={() => setShowMoreInMenu((v) => !v)}
+                          className="w-full px-3.5 py-2 text-left text-xs font-medium hover:bg-cx-hover flex items-center justify-between gap-2.5"
                         >
-                          <Trash2 className="w-3 h-3" />
+                          <span className="flex items-center gap-2.5">
+                            <MoreHorizontal className="w-4 h-4 text-cx-muted" />
+                            More
+                          </span>
+                          <ChevronRight
+                            className={`w-3.5 h-3.5 text-cx-subtle transition-transform ${
+                              showMoreInMenu ? "rotate-90" : ""
+                            }`}
+                          />
                         </button>
-                      )}
+
+                        {showMoreInMenu && (
+                          <div className="bg-cx-elevated/70 py-1 mt-0.5 space-y-0.5 animate-fade-in">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveMsgMenuId(null);
+                                setShowMoreInMenu(false);
+                                onTogglePin?.(msg.id);
+                              }}
+                              className="w-full pl-8 pr-3.5 py-1.5 text-left text-xs font-medium hover:bg-cx-hover flex items-center gap-2.5"
+                            >
+                              {msg.is_pinned ? (
+                                <>
+                                  <PinOff className="w-3.5 h-3.5 text-cx-emerald" />
+                                  Unpin
+                                </>
+                              ) : (
+                                <>
+                                  <Pin className="w-3.5 h-3.5 text-cx-emerald" />
+                                  Pin
+                                </>
+                              )}
+                            </button>
+
+                            {msg.content && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setActiveMsgMenuId(null);
+                                  setShowMoreInMenu(false);
+                                  setTranslateModalMsg(msg);
+                                }}
+                                className="w-full pl-8 pr-3.5 py-1.5 text-left text-xs font-medium hover:bg-cx-hover flex items-center gap-2.5"
+                              >
+                                <Languages className="w-3.5 h-3.5 text-sky-400" />
+                                Translate
+                              </button>
+                            )}
+
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveMsgMenuId(null);
+                                setShowMoreInMenu(false);
+                                setDeleteModalMsg(msg);
+                              }}
+                              className="w-full pl-8 pr-3.5 py-1.5 text-left text-xs font-medium hover:bg-cx-hover flex items-center gap-2.5 text-rose-400"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              Delete
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Forwarded Label */}
+                  {!isDeleted && msg.is_forwarded && (
+                    <div className="flex items-center gap-1 text-[10.5px] italic opacity-70 mb-0.5">
+                      <Forward className="w-3 h-3" />
+                      <span>Forwarded</span>
                     </div>
                   )}
 
@@ -990,15 +1207,55 @@ export default function ChatWindow({
                       )}
 
                       {msg.content && (
-                        <p className="text-[14px] leading-relaxed whitespace-pre-wrap break-words pr-1">
+                        <p className="text-[14px] leading-relaxed whitespace-pre-wrap break-words pr-4">
                           {msg.content}
                         </p>
+                      )}
+
+                      {/* Inline Translation result */}
+                      {translatingId === msg.id && (
+                        <div className="mt-1.5 px-2.5 py-1.5 rounded-lg bg-black/10 dark:bg-black/25 text-[11px] italic opacity-80">
+                          Translating...
+                        </div>
+                      )}
+                      {translations[msg.id] && (
+                        <div className="mt-1.5 px-2.5 py-1.5 rounded-lg bg-black/10 dark:bg-black/25 border-l-2 border-sky-400 space-y-1">
+                          <div className="flex items-center justify-between gap-2 text-[10px] font-semibold text-sky-400">
+                            <span className="flex items-center gap-1">
+                              <Languages className="w-3 h-3" />
+                              Translated ({translations[msg.id].label})
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setTranslations((prev) => {
+                                  const next = { ...prev };
+                                  delete next[msg.id];
+                                  return next;
+                                });
+                              }}
+                              className="underline opacity-80 hover:opacity-100"
+                            >
+                              Hide
+                            </button>
+                          </div>
+                          <p className="text-[13px] leading-relaxed whitespace-pre-wrap break-words">
+                            {translations[msg.id].text}
+                          </p>
+                        </div>
                       )}
                     </>
                   )}
 
-                  {/* Timestamp + edited + read receipt */}
+                  {/* Timestamp + pin + star + edited + read receipt */}
                   <div className="mt-1 flex items-center justify-end gap-1 text-[10.5px] opacity-70 tabular-nums select-none">
+                    {msg.is_pinned && !isDeleted && (
+                      <Pin className="w-3 h-3 text-cx-emerald rotate-45" title="Pinned" />
+                    )}
+                    {msg.is_starred && !isDeleted && (
+                      <Star className="w-3 h-3 text-amber-400 fill-amber-400" title="Starred" />
+                    )}
                     {msg.is_edited && !isDeleted && (
                       <span className="italic mr-0.5">edited</span>
                     )}
@@ -1314,6 +1571,60 @@ export default function ChatWindow({
           )}
         </form>
       )}
+
+      {/* WhatsApp Message Action Modals */}
+      <DeleteMessageModal
+        message={deleteModalMsg}
+        isMine={deleteModalMsg?.sender?.id === currentUserId}
+        onClose={() => setDeleteModalMsg(null)}
+        onDeleteForMe={() => {
+          const id = deleteModalMsg?.id;
+          setDeleteModalMsg(null);
+          if (id) onDeleteForMe?.(id);
+        }}
+        onDeleteForEveryone={() => {
+          const id = deleteModalMsg?.id;
+          setDeleteModalMsg(null);
+          if (id) onDeleteMessage?.(id);
+        }}
+      />
+
+      <MessageInfoModal
+        message={infoModalMsg}
+        currentUserId={currentUserId}
+        onClose={() => setInfoModalMsg(null)}
+      />
+
+      <ForwardMessageModal
+        message={forwardModalMsg}
+        conversations={conversations}
+        onClose={() => setForwardModalMsg(null)}
+        onForward={async (msgId, targetIds) => {
+          await onForwardMessage?.(msgId, targetIds);
+        }}
+      />
+
+      <TranslateMessageModal
+        message={translateModalMsg}
+        onClose={() => setTranslateModalMsg(null)}
+        onSelectLang={async (code, label) => {
+          const target = translateModalMsg;
+          setTranslateModalMsg(null);
+          if (!target) return;
+          setTranslatingId(target.id);
+          try {
+            const res = await onTranslateMessage?.(target.id, code);
+            if (res?.translated_text) {
+              setTranslations((prev) => ({
+                ...prev,
+                [target.id]: { text: res.translated_text, label },
+              }));
+            }
+          } finally {
+            setTranslatingId(null);
+          }
+        }}
+      />
     </div>
   );
 }

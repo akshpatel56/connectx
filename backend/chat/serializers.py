@@ -8,6 +8,7 @@ from .models import (
     Message,
     MessageReaction,
     SavedContact,
+    StarredMessage,
     User,
     normalize_phone,
 )
@@ -160,6 +161,7 @@ class MessageSerializer(serializers.ModelSerializer):
     reply_to = ReplyPreviewSerializer(read_only=True)
     reactions = MessageReactionSerializer(many=True, read_only=True)
     call_info = CallSummarySerializer(source="call", read_only=True)
+    is_starred = serializers.SerializerMethodField()
 
     class Meta:
         model = Message
@@ -180,8 +182,22 @@ class MessageSerializer(serializers.ModelSerializer):
             "is_edited",
             "edited_at",
             "is_deleted",
+            "is_pinned",
+            "pinned_at",
+            "is_forwarded",
+            "is_starred",
             "created_at",
         ]
+
+    def get_is_starred(self, obj):
+        starred_ids = self.context.get("starred_ids")
+        if starred_ids is not None:
+            return obj.id in starred_ids
+        request = self.context.get("request")
+        me = request.user if request and request.user.is_authenticated else self.context.get("user")
+        if not me:
+            return False
+        return StarredMessage.objects.filter(user=me, message_id=obj.id).exists()
 
     def get_content(self, obj):
         if obj.is_deleted:

@@ -196,6 +196,16 @@ class Message(models.Model):
     is_edited = models.BooleanField(default=False)
     edited_at = models.DateTimeField(null=True, blank=True)
     is_deleted = models.BooleanField(default=False)
+    is_pinned = models.BooleanField(default=False)
+    pinned_at = models.DateTimeField(null=True, blank=True)
+    pinned_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="pinned_messages",
+    )
+    is_forwarded = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
 
     class Meta:
@@ -258,6 +268,39 @@ class SavedContact(models.Model):
 
     def __str__(self):
         return f"{self.owner.phone} saved {self.contact_user.phone}"
+
+
+class HiddenMessage(models.Model):
+    """Per-user hidden messages for WhatsApp-style 'Delete for me'."""
+
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="hidden_messages"
+    )
+    message = models.ForeignKey(
+        Message, on_delete=models.CASCADE, related_name="hidden_for_entries"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "connectx_hidden_message"
+        unique_together = ("user", "message")
+
+
+class StarredMessage(models.Model):
+    """Per-user starred/bookmarked messages."""
+
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="starred_messages"
+    )
+    message = models.ForeignKey(
+        Message, on_delete=models.CASCADE, related_name="starred_by_entries"
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "connectx_starred_message"
+        unique_together = ("user", "message")
+        ordering = ["-created_at"]
 
 
 def get_or_create_direct_conversation(user_a_id: int, user_b_id: int):
