@@ -751,6 +751,21 @@ class CallHistoryView(APIView):
         )
         return Response(CallSerializer(calls, many=True, context={"request": request}).data)
 
+    def delete(self, request, call_id=None):
+        """Delete a single call log or clear all call logs for the current user."""
+        user_calls = Call.objects.filter(Q(caller=request.user) | Q(receiver=request.user))
+        if call_id is not None:
+            call = get_object_or_404(user_calls, id=call_id)
+            Message.objects.filter(call_id=call.id).delete()
+            call.delete()
+            return Response({"deleted": True, "call_id": int(call_id)})
+
+        call_ids = list(user_calls.values_list("id", flat=True))
+        if call_ids:
+            Message.objects.filter(call_id__in=call_ids).delete()
+        deleted_count, _ = user_calls.delete()
+        return Response({"cleared": True, "deleted_count": deleted_count})
+
 
 class BlockedUsersView(APIView):
     def get(self, request):

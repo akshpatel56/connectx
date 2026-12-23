@@ -53,6 +53,8 @@ urlpatterns = [
     path("messages/<int:message_id>/react/", MessageReactView.as_view(), name="message_react"),
     # Calls
     path("calls/", CallHistoryView.as_view(), name="calls"),
+    path("calls/clear/", CallHistoryView.as_view(), name="calls_clear"),
+    path("calls/<int:call_id>/", CallHistoryView.as_view(), name="call_delete"),
     # Block management
     path("blocked/", BlockedUsersView.as_view(), name="blocked_list"),
     path("blocked/<int:user_id>/", BlockedUsersView.as_view(), name="blocked_delete"),

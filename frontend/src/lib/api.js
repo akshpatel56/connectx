@@ -200,6 +200,14 @@ export const api = {
       body: JSON.stringify({ emoji }),
     }),
   getCalls: () => apiFetch("/calls/"),
+  deleteCall: (callId) =>
+    apiFetch(`/calls/${callId}/`, {
+      method: "DELETE",
+    }),
+  clearCalls: () =>
+    apiFetch("/calls/clear/", {
+      method: "DELETE",
+    }),
   getBlocked: () => apiFetch("/blocked/"),
   blockUser: (userId) =>
     apiFetch("/blocked/", {

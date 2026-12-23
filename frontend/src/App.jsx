@@ -714,6 +714,29 @@ export default function App() {
     }
   }, [activeConversation, loadBlocked, loadConversations, pushToast]);
 
+  const handleDeleteCall = useCallback(
+    async (callId) => {
+      try {
+        await api.deleteCall(callId);
+        setCalls((prev) => prev.filter((c) => c.id !== callId));
+        pushToast("Call removed from history", "info");
+      } catch (err) {
+        pushToast(err.message || "Could not delete call.", "error");
+      }
+    },
+    [pushToast]
+  );
+
+  const handleClearCalls = useCallback(async () => {
+    try {
+      await api.clearCalls();
+      setCalls([]);
+      pushToast("Call history cleared", "success");
+    } catch (err) {
+      pushToast(err.message || "Could not clear call history.", "error");
+    }
+  }, [pushToast]);
+
   const handleUnblock = useCallback(
     async (userId) => {
       try {
@@ -832,6 +855,8 @@ export default function App() {
                 calls={calls}
                 currentUserId={user.id}
                 onCallUser={startCall}
+                onDeleteCall={handleDeleteCall}
+                onClearCalls={handleClearCalls}
               />
             )}
             {activeTab === "profile" && (
