@@ -415,6 +415,16 @@ class ConnectXConsumer(AsyncWebsocketConsumer):
             )
         )
 
+    async def conversation_deleted_event(self, event):
+        await self.send(
+            text_data=json.dumps(
+                {
+                    "type": "conversation.deleted",
+                    "conversation_id": event["conversation_id"],
+                }
+            )
+        )
+
     async def block_event(self, event):
         await self.send(
             text_data=json.dumps(

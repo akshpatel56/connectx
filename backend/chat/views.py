@@ -396,6 +396,42 @@ class ConversationDetailView(APIView):
         )
         return Response(ConversationSerializer(conv, context={"request": request}).data)
 
+    def delete(self, request, conv_id):
+        """Delete an entire chat (any member for 1:1, admin for groups) in real time."""
+        conv, membership = self._get_conv(conv_id, request.user)
+        if not membership:
+            return Response({"detail": "Forbidden."}, status=status.HTTP_403_FORBIDDEN)
+        if conv.is_group and membership.role != "admin":
+            return Response(
+                {"detail": "Only group admins can delete this group."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        member_ids = list(
+            ConversationMember.objects.filter(conversation=conv).values_list(
+                "user_id", flat=True
+            )
+        )
+        # Clean up uploaded media files on disk
+        for m in conv.messages.exclude(media=""):
+            if m.media:
+                m.media.delete(save=False)
+        if conv.group_image:
+            conv.group_image.delete(save=False)
+
+        deleted_id = conv.id
+        conv.delete()
+
+        for uid in member_ids:
+            _broadcast(
+                f"user_{uid}",
+                {
+                    "type": "conversation_deleted_event",
+                    "conversation_id": deleted_id,
+                },
+            )
+        return Response({"conversation_id": deleted_id, "deleted": True})
+
 
 class GroupMembersView(APIView):
     def post(self, request, conv_id):

@@ -151,6 +151,10 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   getConversation: (convId) => apiFetch(`/conversations/${convId}/`),
+  deleteConversation: (convId) =>
+    apiFetch(`/conversations/${convId}/`, {
+      method: "DELETE",
+    }),
   createGroup: (formData) =>
     apiFetch("/conversations/group/", {
       method: "POST",

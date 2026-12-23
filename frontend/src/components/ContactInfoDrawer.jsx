@@ -7,6 +7,7 @@ import {
   LogOut,
   Phone,
   ShieldCheck,
+  Trash2,
   UserMinus,
   UserPlus,
   Video,
@@ -24,6 +25,7 @@ export default function ContactInfoDrawer({
   onStartCall,
   onToggleBlock,
   onClearChat,
+  onDeleteChat,
   onPreviewImage,
   onGroupChanged,
   onToast,
@@ -299,14 +301,24 @@ export default function ContactInfoDrawer({
 
         <div className="space-y-2">
           {(!isGroup || isAdmin) && (
-            <button
-              type="button"
-              onClick={onClearChat}
-              className="w-full py-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-500 dark:text-amber-400 text-xs font-semibold flex items-center justify-center gap-2 transition"
-            >
-              <Eraser className="w-4 h-4" />
-              Clear Chat History
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={onClearChat}
+                className="w-full py-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-500 dark:text-amber-400 text-xs font-semibold flex items-center justify-center gap-2 transition"
+              >
+                <Eraser className="w-4 h-4" />
+                Clear Chat History
+              </button>
+              <button
+                type="button"
+                onClick={onDeleteChat}
+                className="w-full py-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-xs font-semibold flex items-center justify-center gap-2 transition"
+              >
+                <Trash2 className="w-4 h-4" />
+                {isGroup ? "Delete Group" : "Delete Chat"}
+              </button>
+            </>
           )}
           {isGroup ? (
             <button
