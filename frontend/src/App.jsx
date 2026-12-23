@@ -6,6 +6,7 @@ import {
   Search,
   Settings,
   Trash2,
+  User as UserIcon,
   Users,
   WifiOff,
   X,
@@ -722,7 +723,7 @@ export default function App() {
   }
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex flex-col bg-cx-app text-cx-ink">
+    <div className="h-[100dvh] w-screen overflow-hidden flex flex-col bg-cx-app text-cx-ink">
       {/* Hidden audio element for remote WebRTC audio stream */}
       <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
 
@@ -808,11 +809,12 @@ export default function App() {
           </div>
 
           {/* Mobile bottom nav */}
-          <nav className="md:hidden h-14 border-t border-cx-border bg-cx-rail grid grid-cols-4 shrink-0">
+          <nav className="md:hidden min-h-[58px] border-t border-cx-border bg-cx-rail grid grid-cols-5 shrink-0 cx-safe-bottom">
             {[
               { id: "chats", label: "Chats", icon: MessageCircle, badge: unreadTotal },
               { id: "calls", label: "Calls", icon: Phone, badge: missedCallsCount },
               { id: "contacts", label: "Contacts", icon: Users, badge: 0 },
+              { id: "profile", label: "Profile", icon: UserIcon, badge: 0 },
               { id: "settings", label: "More", icon: Settings, badge: 0 },
             ].map((item) => {
               const Icon = item.icon;
@@ -822,15 +824,15 @@ export default function App() {
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id)}
-                  className={`relative flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold ${
+                  className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-semibold transition ${
                     active ? "text-cx-emerald" : "text-cx-muted"
                   }`}
                 >
                   <Icon className="w-5 h-5" />
                   <span>{item.label}</span>
                   {item.badge > 0 && (
-                    <span className="absolute top-1.5 right-6 min-w-[16px] h-4 px-1 rounded-full bg-cx-emerald text-white text-[9px] flex items-center justify-center">
-                      {item.badge}
+                    <span className="absolute top-1 left-1/2 translate-x-1 min-w-[16px] h-4 px-1 rounded-full bg-cx-emerald text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
+                      {item.badge > 99 ? "99+" : item.badge}
                     </span>
                   )}
                 </button>
@@ -998,7 +1000,7 @@ export default function App() {
       <MediaLightbox media={lightboxMedia} onClose={() => setLightboxMedia(null)} />
 
       {/* Toast notifications */}
-      <div className="fixed top-4 right-4 z-[60] flex flex-col gap-2 max-w-xs w-full pointer-events-none">
+      <div className="fixed top-3 inset-x-3 sm:left-auto sm:right-4 sm:inset-x-auto z-[60] flex flex-col gap-2 sm:max-w-xs w-auto sm:w-full pointer-events-none">
         {toasts.map((t) => (
           <div
             key={t.id}

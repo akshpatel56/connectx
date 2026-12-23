@@ -87,13 +87,13 @@ export default function AuthScreen({ onAuthenticated }) {
   };
 
   return (
-    <div className="min-h-screen w-full bg-cx-app text-cx-ink flex items-center justify-center p-4 overflow-y-auto relative">
+    <div className="min-h-[100dvh] w-full bg-cx-app text-cx-ink flex items-center justify-center p-3.5 sm:p-6 overflow-y-auto relative">
       {/* Subtle ambient glow */}
       <div className="pointer-events-none fixed inset-0 overflow-hidden">
         <div className="absolute -top-32 left-1/2 -translate-x-1/2 w-[30rem] h-[30rem] rounded-full bg-cx-emerald/15 blur-3xl" />
       </div>
 
-      <div className="relative z-10 w-full max-w-md rounded-3xl bg-cx-panel border border-cx-border shadow-glass p-7 sm:p-8 animate-slide-up">
+      <div className="relative z-10 w-full max-w-md rounded-3xl bg-cx-panel border border-cx-border shadow-glass p-5 sm:p-8 my-auto animate-slide-up">
         {/* Clean brand header */}
         <div className="flex flex-col items-center text-center mb-6">
           <BrandLogo size={48} />
@@ -213,7 +213,7 @@ export default function AuthScreen({ onAuthenticated }) {
               <select
                 value={countryCode}
                 onChange={(e) => setCountryCode(e.target.value)}
-                className="rounded-xl bg-cx-elevated border border-cx-border px-2.5 py-2.5 text-sm font-medium outline-none focus:border-cx-emerald transition"
+                className="w-[88px] shrink-0 rounded-xl bg-cx-elevated border border-cx-border px-2 py-2.5 text-sm font-medium outline-none focus:border-cx-emerald transition"
               >
                 {COUNTRY_CODES.map((c) => (
                   <option key={c.code} value={c.code}>
@@ -221,7 +221,7 @@ export default function AuthScreen({ onAuthenticated }) {
                   </option>
                 ))}
               </select>
-              <div className="relative flex-1">
+              <div className="relative flex-1 min-w-0">
                 <Phone className="w-4 h-4 text-cx-subtle absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="tel"

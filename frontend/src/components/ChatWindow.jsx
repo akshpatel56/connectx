@@ -102,6 +102,7 @@ export default function ChatWindow({
   const [replyTo, setReplyTo] = useState(null);
   const [editingMsg, setEditingMsg] = useState(null);
   const [reactionPickerMsgId, setReactionPickerMsgId] = useState(null);
+  const [activeMsgMenuId, setActiveMsgMenuId] = useState(null);
   const [dragActive, setDragActive] = useState(false);
 
   // Voice recording state
@@ -155,6 +156,7 @@ export default function ChatWindow({
     setReplyTo(null);
     setEditingMsg(null);
     setReactionPickerMsgId(null);
+    setActiveMsgMenuId(null);
     if (typingTimeoutRef.current) {
       clearTimeout(typingTimeoutRef.current);
       typingTimeoutRef.current = null;
@@ -450,6 +452,10 @@ export default function ChatWindow({
       className="flex flex-col h-full w-full relative overflow-hidden"
       onClick={() => {
         if (reactionPickerMsgId) setReactionPickerMsgId(null);
+        if (activeMsgMenuId) setActiveMsgMenuId(null);
+        if (showMenu) setShowMenu(false);
+        if (showEmoji) setShowEmoji(false);
+        if (showAttach) setShowAttach(false);
       }}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
@@ -468,12 +474,12 @@ export default function ChatWindow({
       )}
 
       {/* Header */}
-      <header className="h-[66px] shrink-0 px-3 sm:px-4 bg-cx-panel border-b border-cx-border flex items-center justify-between gap-2 z-20">
-        <div className="flex items-center gap-2.5 min-w-0">
+      <header className="min-h-[60px] md:h-[66px] shrink-0 px-2 sm:px-4 bg-cx-panel border-b border-cx-border flex items-center justify-between gap-1.5 sm:gap-2 z-20 cx-safe-top">
+        <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0 flex-1">
           <button
             type="button"
             onClick={onBackMobile}
-            className="md:hidden w-9 h-9 rounded-xl flex items-center justify-center hover:bg-cx-hover text-cx-ink"
+            className="md:hidden w-9 h-9 rounded-xl flex items-center justify-center hover:bg-cx-hover text-cx-ink shrink-0"
             aria-label="Back to chats"
           >
             <ArrowLeft className="w-5 h-5" />
@@ -482,16 +488,17 @@ export default function ChatWindow({
           <button
             type="button"
             onClick={onToggleInfo}
-            className="flex items-center gap-3 min-w-0 text-left group"
+            className="flex items-center gap-2.5 sm:gap-3 min-w-0 text-left group flex-1"
           >
-            <Avatar user={other} conversation={conversation} size="md" showStatus={!isGroup} />
+            <Avatar user={other} conversation={conversation} size="sm" showStatus={!isGroup} className="sm:hidden" />
+            <Avatar user={other} conversation={conversation} size="md" showStatus={!isGroup} className="hidden sm:inline-flex" />
             <div className="min-w-0">
-              <div className="text-[15px] font-semibold truncate group-hover:text-cx-emerald transition flex items-center gap-1.5">
+              <div className="text-[14.5px] sm:text-[15px] font-semibold truncate group-hover:text-cx-emerald transition flex items-center gap-1.5">
                 {headerTitle}
                 {blocked && <Ban className="w-3.5 h-3.5 text-rose-400 shrink-0" />}
               </div>
               <div
-                className={`text-[11.5px] truncate ${
+                className={`text-[11px] sm:text-[11.5px] truncate ${
                   isTyping || (!isGroup && other?.is_online)
                     ? "text-cx-emerald font-medium"
                     : "text-cx-muted"
@@ -520,7 +527,7 @@ export default function ChatWindow({
                 onClick={() => !blocked && other && onStartCall(other, "audio")}
                 disabled={blocked}
                 title="Start WebRTC Voice Call"
-                className="h-9 px-3 rounded-xl bg-cx-emerald/15 hover:bg-cx-emerald hover:text-white text-cx-emerald text-xs font-semibold flex items-center gap-1.5 transition disabled:opacity-40"
+                className="h-9 w-9 sm:w-auto sm:px-3 rounded-xl bg-cx-emerald/15 hover:bg-cx-emerald hover:text-white text-cx-emerald text-xs font-semibold flex items-center justify-center gap-1.5 transition disabled:opacity-40"
               >
                 <Phone className="w-4 h-4" />
                 <span className="hidden sm:inline">Call</span>
@@ -532,7 +539,7 @@ export default function ChatWindow({
             type="button"
             onClick={() => setSearchOpen((v) => !v)}
             title="Search in chat"
-            className={`w-9 h-9 rounded-xl flex items-center justify-center transition ${
+            className={`hidden sm:flex w-9 h-9 rounded-xl items-center justify-center transition ${
               searchOpen
                 ? "bg-cx-elevated text-cx-emerald"
                 : "text-cx-muted hover:bg-cx-hover hover:text-cx-ink"
@@ -554,14 +561,28 @@ export default function ChatWindow({
               <MoreVertical className="w-[18px] h-[18px]" />
             </button>
             {showMenu && (
-              <div className="absolute right-0 top-11 w-48 rounded-2xl bg-cx-panel border border-cx-border shadow-glass py-1.5 z-30 animate-fade-in">
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="absolute right-0 top-11 w-52 rounded-2xl bg-cx-panel border border-cx-border shadow-glass py-1.5 z-30 animate-fade-in"
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowMenu(false);
+                    setSearchOpen((v) => !v);
+                  }}
+                  className="sm:hidden w-full px-3.5 py-2.5 text-left text-xs font-medium hover:bg-cx-hover flex items-center gap-2.5"
+                >
+                  <Search className="w-4 h-4 text-cx-muted" />
+                  Search in chat
+                </button>
                 <button
                   type="button"
                   onClick={() => {
                     setShowMenu(false);
                     onToggleInfo();
                   }}
-                  className="w-full px-3.5 py-2 text-left text-xs font-medium hover:bg-cx-hover flex items-center gap-2.5"
+                  className="w-full px-3.5 py-2.5 text-left text-xs font-medium hover:bg-cx-hover flex items-center gap-2.5"
                 >
                   {isGroup ? (
                     <Users className="w-4 h-4 text-cx-muted" />
@@ -730,18 +751,28 @@ export default function ChatWindow({
               >
                 <div
                   id={msg.id ? `cx-msg-${msg.id}` : undefined}
-                  className={`relative max-w-[84%] sm:max-w-[70%] lg:max-w-[60%] rounded-2xl px-3.5 py-2 shadow-sm transition ${
+                  onClick={(e) => {
+                    if (isDeleted || !msg.id) return;
+                    if (e.target.closest("a,button,video,audio")) return;
+                    e.stopPropagation();
+                    setReactionPickerMsgId(null);
+                    setActiveMsgMenuId((prev) => (prev === msg.id ? null : msg.id));
+                  }}
+                  className={`relative max-w-[86%] sm:max-w-[70%] lg:max-w-[60%] rounded-2xl px-3.5 py-2 shadow-sm transition ${
                     isMine
                       ? "bg-cx-out rounded-tr-sm text-[#111b21] dark:text-[#e9edef]"
                       : "bg-cx-in rounded-tl-sm text-cx-ink border border-cx-border/50"
                   }`}
                 >
-                  {/* Hover Action Toolbar */}
+                  {/* Hover (desktop) & Tap (mobile) Action Toolbar */}
                   {!isDeleted && msg.id && (
                     <div
-                      className={`absolute -top-3.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition z-20 flex items-center gap-0.5 rounded-xl bg-cx-panel border border-cx-border shadow-soft px-1 py-0.5 ${
-                        isMine ? "right-1" : "left-1"
-                      }`}
+                      onClick={(e) => e.stopPropagation()}
+                      className={`absolute -top-4 transition z-20 flex items-center gap-0.5 rounded-xl bg-cx-panel border border-cx-border shadow-soft px-1.5 py-1 ${
+                        activeMsgMenuId === msg.id
+                          ? "opacity-100 pointer-events-auto"
+                          : "opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto focus-within:opacity-100 focus-within:pointer-events-auto"
+                      } ${isMine ? "right-1" : "left-1"}`}
                     >
                       <button
                         type="button"
@@ -1077,7 +1108,7 @@ export default function ChatWindow({
 
       {/* Blocked Banner OR Recording Bar OR Composer */}
       {blocked ? (
-        <div className="px-4 py-3.5 bg-cx-panel border-t border-cx-border flex items-center justify-center gap-3 text-xs text-cx-muted">
+        <div className="px-4 py-3.5 bg-cx-panel border-t border-cx-border flex items-center justify-center flex-wrap gap-2 sm:gap-3 text-xs text-cx-muted cx-safe-bottom">
           <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0" />
           <span>
             {conversation.is_blocked_by_me
@@ -1095,7 +1126,7 @@ export default function ChatWindow({
           )}
         </div>
       ) : recording ? (
-        <div className="px-4 py-2.5 bg-cx-panel border-t border-cx-border flex items-center gap-3 z-20 animate-fade-in">
+        <div className="px-2.5 sm:px-4 py-2.5 bg-cx-panel border-t border-cx-border flex items-center gap-2 sm:gap-3 z-20 animate-fade-in cx-safe-bottom">
           <button
             type="button"
             onClick={() => stopRecordingInternal(true)}
@@ -1123,7 +1154,8 @@ export default function ChatWindow({
       ) : (
         <form
           onSubmit={handleSubmit}
-          className="px-3 sm:px-4 py-2.5 bg-cx-panel border-t border-cx-border flex items-end gap-2 relative z-20"
+          onClick={(e) => e.stopPropagation()}
+          className="px-2 sm:px-4 py-2 bg-cx-panel border-t border-cx-border flex items-end gap-1.5 sm:gap-2 relative z-20 cx-safe-bottom"
         >
           {/* Hidden file pickers */}
           <input ref={imageInputRef} type="file" accept="image/*" onChange={handleFilePicked} className="hidden" />
@@ -1138,13 +1170,13 @@ export default function ChatWindow({
                 setShowEmoji((v) => !v);
                 setShowAttach(false);
               }}
-              className="w-10 h-10 rounded-xl flex items-center justify-center text-cx-muted hover:bg-cx-hover hover:text-cx-emerald transition"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center text-cx-muted hover:bg-cx-hover hover:text-cx-emerald transition shrink-0"
               title="Emoji"
             >
               <Smile className="w-5 h-5" />
             </button>
             {showEmoji && (
-              <div className="absolute bottom-12 left-0 p-2.5 rounded-2xl bg-cx-panel border border-cx-border shadow-glass grid grid-cols-6 gap-1 w-60 animate-slide-up">
+              <div className="absolute bottom-12 left-0 p-2.5 rounded-2xl bg-cx-panel border border-cx-border shadow-glass grid grid-cols-6 gap-1 w-[240px] max-w-[calc(100vw-24px)] animate-slide-up">
                 {QUICK_EMOJIS.map((em) => (
                   <button
                     key={em}
@@ -1167,7 +1199,7 @@ export default function ChatWindow({
                 setShowAttach((v) => !v);
                 setShowEmoji(false);
               }}
-              className="w-10 h-10 rounded-xl flex items-center justify-center text-cx-muted hover:bg-cx-hover hover:text-cx-emerald transition"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl flex items-center justify-center text-cx-muted hover:bg-cx-hover hover:text-cx-emerald transition shrink-0"
               title="Attach image, video or file"
             >
               <Paperclip className="w-5 h-5" />
@@ -1212,12 +1244,12 @@ export default function ChatWindow({
             onPaste={handlePaste}
             placeholder={
               editingMsg
-                ? "Edit your message..."
+                ? "Edit message..."
                 : pendingFile
                 ? "Add a caption..."
-                : "Type a message (or paste an image)..."
+                : "Message..."
             }
-            className="flex-1 max-h-28 min-h-[40px] rounded-2xl bg-cx-elevated border border-cx-border px-4 py-2.5 text-sm outline-none focus:border-cx-emerald/60 resize-none cx-scroll transition"
+            className="flex-1 min-w-0 max-h-28 min-h-[40px] rounded-2xl bg-cx-elevated border border-cx-border px-3.5 sm:px-4 py-2 text-sm outline-none focus:border-cx-emerald/60 resize-none cx-scroll transition"
           />
 
           {/* Send or Mic (Voice Note) */}

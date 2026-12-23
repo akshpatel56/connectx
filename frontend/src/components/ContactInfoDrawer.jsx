@@ -81,8 +81,8 @@ export default function ContactInfoDrawer({
   };
 
   return (
-    <aside className="w-full sm:w-[320px] shrink-0 h-full bg-cx-panel border-l border-cx-border flex flex-col animate-fade-in z-20">
-      <div className="h-[66px] px-4 border-b border-cx-border flex items-center justify-between">
+    <aside className="fixed inset-0 z-40 md:static md:w-[320px] shrink-0 h-full bg-cx-panel border-l border-cx-border flex flex-col animate-fade-in">
+      <div className="min-h-[60px] md:h-[66px] px-4 border-b border-cx-border flex items-center justify-between cx-safe-top">
         <h3 className="font-bold text-sm">
           {isGroup ? "Group Info" : "Contact Info"}
         </h3>

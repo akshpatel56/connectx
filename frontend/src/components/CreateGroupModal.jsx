@@ -88,7 +88,7 @@ export default function CreateGroupModal({ open, onClose, onCreated, onToast }) 
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-3xl bg-cx-panel border border-cx-border shadow-glass overflow-hidden animate-slide-up flex flex-col max-h-[86vh]"
+        className="w-full max-w-md rounded-3xl bg-cx-panel border border-cx-border shadow-glass overflow-hidden animate-slide-up flex flex-col max-h-[88dvh]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 py-4 border-b border-cx-border flex items-center justify-between">

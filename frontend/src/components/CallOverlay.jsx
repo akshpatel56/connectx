@@ -95,12 +95,12 @@ export default function CallOverlay({
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex items-center justify-center p-4 animate-fade-in">
+    <div className={`fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex items-center justify-center animate-fade-in ${showLiveVideo ? "p-0 sm:p-4" : "p-4"}`}>
       <div
-        className={`relative rounded-3xl overflow-hidden text-white border border-white/15 shadow-glass animate-slide-up ${
+        className={`relative overflow-hidden text-white border border-white/15 shadow-glass animate-slide-up ${
           showLiveVideo
-            ? "w-full max-w-4xl h-[78vh] bg-[#071116]"
-            : "w-full max-w-sm bg-gradient-to-b from-[#13252d] via-[#0e1b21] to-[#0a1317] p-7 flex flex-col items-center text-center"
+            ? "w-full h-[100dvh] sm:h-[78vh] sm:max-w-4xl rounded-none sm:rounded-3xl bg-[#071116]"
+            : "w-full max-w-sm rounded-3xl bg-gradient-to-b from-[#13252d] via-[#0e1b21] to-[#0a1317] p-6 sm:p-7 flex flex-col items-center text-center"
         }`}
       >
         {/* Remote Video Stream */}
@@ -123,9 +123,9 @@ export default function CallOverlay({
         {/* Local video PiP */}
         {isVideo && status !== "ringing" && status !== "ended" && (
           <div
-            className={`absolute right-4 z-20 rounded-2xl overflow-hidden border border-white/25 shadow-glass bg-[#0f1d24] transition-all ${
+            className={`absolute right-3 sm:right-4 z-20 rounded-2xl overflow-hidden border border-white/25 shadow-glass bg-[#0f1d24] transition-all ${
               showLiveVideo
-                ? "bottom-24 w-36 h-48 sm:w-44 sm:h-32"
+                ? "bottom-24 w-28 h-36 sm:w-44 sm:h-32"
                 : "hidden"
             }`}
           >
