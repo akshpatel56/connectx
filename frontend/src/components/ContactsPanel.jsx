@@ -79,7 +79,7 @@ export default function ContactsPanel({ onStartChat, onCallUser, onToast }) {
             type="tel"
             value={lookupPhone}
             onChange={(e) => setLookupPhone(e.target.value)}
-            placeholder="+91 91234 56789"
+            placeholder="Enter mobile number"
             className="flex-1 min-w-0 rounded-xl bg-cx-panel border border-cx-border px-3 py-2 text-xs tabular-nums outline-none focus:border-cx-emerald transition"
           />
           <button

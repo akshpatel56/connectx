@@ -140,7 +140,7 @@ export default function CreateGroupModal({ open, onClose, onCreated, onToast }) 
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="Group name (e.g. College Squad)"
+                  placeholder="Enter group name"
                   required
                   className="w-full rounded-xl bg-cx-elevated border border-cx-border px-3.5 py-2 text-sm outline-none focus:border-cx-emerald transition"
                 />

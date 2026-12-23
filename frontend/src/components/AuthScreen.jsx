@@ -5,7 +5,6 @@ import {
   EyeOff,
   Lock,
   Phone,
-  Sparkles,
   User,
 } from "lucide-react";
 import BrandLogo from "./BrandLogo";
@@ -38,15 +37,6 @@ export default function AuthScreen({ onAuthenticated }) {
     if (!file) return;
     setAvatarFile(file);
     setAvatarPreview(URL.createObjectURL(file));
-  };
-
-  const fillDemo = (num) => {
-    setMode("login");
-    setCountryCode("+91");
-    setPhoneInput(num);
-    setPassword("password123");
-    setError("");
-    setPhoneExists(false);
   };
 
   const handleSubmit = async (e) => {
@@ -206,7 +196,7 @@ export default function AuthScreen({ onAuthenticated }) {
                     type="text"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. Aksh Patel"
+                    placeholder="Enter your full name"
                     required
                     className="w-full rounded-xl bg-cx-elevated border border-cx-border pl-9 pr-3 py-2.5 text-sm outline-none focus:border-cx-emerald focus:ring-2 focus:ring-cx-emerald/20 transition"
                   />
@@ -237,7 +227,7 @@ export default function AuthScreen({ onAuthenticated }) {
                   type="tel"
                   value={phoneInput}
                   onChange={(e) => setPhoneInput(e.target.value)}
-                  placeholder="9876543210"
+                  placeholder="Enter mobile number"
                   required
                   className="w-full rounded-xl bg-cx-elevated border border-cx-border pl-9 pr-3 py-2.5 text-sm tabular-nums outline-none focus:border-cx-emerald focus:ring-2 focus:ring-cx-emerald/20 transition"
                 />
@@ -301,36 +291,6 @@ export default function AuthScreen({ onAuthenticated }) {
               : "Create ConnectX Account"}
           </button>
         </form>
-
-        {/* Quick demo switcher */}
-        <div className="mt-6 pt-5 border-t border-cx-border">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold text-cx-muted uppercase tracking-wider mb-2.5">
-            <Sparkles className="w-3.5 h-3.5 text-cx-emerald" />
-            Quick Demo Accounts (password123)
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => fillDemo("9876543210")}
-              className="text-left rounded-xl bg-cx-elevated hover:bg-cx-hover border border-cx-border px-3 py-2 transition"
-            >
-              <div className="text-xs font-semibold">Aksh Patel</div>
-              <div className="text-[11px] text-cx-muted tabular-nums">
-                +91 9876543210
-              </div>
-            </button>
-            <button
-              type="button"
-              onClick={() => fillDemo("9123456789")}
-              className="text-left rounded-xl bg-cx-elevated hover:bg-cx-hover border border-cx-border px-3 py-2 transition"
-            >
-              <div className="text-xs font-semibold">Krish Sharma</div>
-              <div className="text-[11px] text-cx-muted tabular-nums">
-                +91 9123456789
-              </div>
-            </button>
-          </div>
-        </div>
       </div>
     </div>
   );
