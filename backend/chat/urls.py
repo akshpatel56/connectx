@@ -14,6 +14,7 @@ from .views import (
     MessageReactView,
     MeView,
     RegisterView,
+    SavedContactsView,
     UserDirectoryView,
 )
 
@@ -23,7 +24,9 @@ urlpatterns = [
     path("auth/login/", LoginView.as_view(), name="login"),
     path("auth/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
     path("auth/me/", MeView.as_view(), name="me"),
-    # Contacts & search
+    # Private saved contacts & privacy-first lookup
+    path("contacts/", SavedContactsView.as_view(), name="saved_contacts"),
+    path("contacts/<int:user_id>/", SavedContactsView.as_view(), name="saved_contact_detail"),
     path("users/", UserDirectoryView.as_view(), name="user_directory"),
     # Conversations & groups
     path("conversations/", ConversationListCreateView.as_view(), name="conversations"),

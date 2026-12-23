@@ -50,7 +50,11 @@ export default function ContactInfoDrawer({
   const searchAddable = async (q) => {
     setQuery(q);
     try {
-      const users = await api.searchUsers(q);
+      const entries = await api.getContacts(q);
+      const users = entries.map((e) => ({
+        ...e.user,
+        name: e.display_name || e.user?.name,
+      }));
       setSearchResults(users.filter((u) => !memberIds.has(u.id)));
     } catch {
       // ignore

@@ -7,6 +7,7 @@ from .models import (
     ConversationMember,
     Message,
     MessageReaction,
+    SavedContact,
     User,
     normalize_phone,
 )
@@ -331,6 +332,18 @@ class BlockedUserSerializer(serializers.ModelSerializer):
     class Meta:
         model = BlockedUser
         fields = ["id", "blocked", "created_at"]
+
+
+class SavedContactSerializer(serializers.ModelSerializer):
+    user = UserPublicSerializer(source="contact_user", read_only=True)
+    display_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = SavedContact
+        fields = ["id", "user", "nickname", "display_name", "created_at"]
+
+    def get_display_name(self, obj):
+        return obj.nickname.strip() if obj.nickname and obj.nickname.strip() else obj.contact_user.name
 
 
 def is_blocked_either_way(user_a: User, user_b: User) -> bool:

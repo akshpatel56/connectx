@@ -17,9 +17,16 @@ export default function CreateGroupModal({ open, onClose, onCreated, onToast }) 
     if (!open) return;
     let cancelled = false;
     api
-      .searchUsers(query)
+      .getContacts(query)
       .then((res) => {
-        if (!cancelled) setUsers(res);
+        if (!cancelled) {
+          setUsers(
+            res.map((entry) => ({
+              ...entry.user,
+              name: entry.display_name || entry.user?.name,
+            }))
+          );
+        }
       })
       .catch(() => {});
     return () => {
@@ -167,36 +174,43 @@ export default function CreateGroupModal({ open, onClose, onCreated, onToast }) 
           </div>
 
           <div className="flex-1 overflow-y-auto cx-scroll px-3 py-2 space-y-1 min-h-[160px]">
-            {users.map((u) => {
-              const picked = selectedIds.includes(u.id);
-              return (
-                <button
-                  key={u.id}
-                  type="button"
-                  onClick={() => toggleUser(u.id)}
-                  className={`w-full flex items-center gap-3 px-3 py-2 rounded-2xl text-left transition ${
-                    picked ? "bg-cx-emerald/15" : "hover:bg-cx-hover"
-                  }`}
-                >
-                  <Avatar user={u} size="sm" showStatus />
-                  <div className="flex-1 min-w-0">
-                    <div className="text-sm font-semibold truncate">{u.name}</div>
-                    <div className="text-[11px] text-cx-muted tabular-nums">
-                      {u.phone}
-                    </div>
-                  </div>
-                  <span
-                    className={`w-5 h-5 rounded-full flex items-center justify-center border transition ${
-                      picked
-                        ? "bg-cx-emerald border-cx-emerald text-white"
-                        : "border-cx-border"
+            {users.length === 0 ? (
+              <div className="px-4 py-10 text-center text-xs text-cx-muted">
+                No saved contacts found. Save your friends&apos; numbers in the{" "}
+                <strong className="text-cx-ink">Contacts</strong> tab first to add them to a group.
+              </div>
+            ) : (
+              users.map((u) => {
+                const picked = selectedIds.includes(u.id);
+                return (
+                  <button
+                    key={u.id}
+                    type="button"
+                    onClick={() => toggleUser(u.id)}
+                    className={`w-full flex items-center gap-3 px-3 py-2 rounded-2xl text-left transition ${
+                      picked ? "bg-cx-emerald/15" : "hover:bg-cx-hover"
                     }`}
                   >
-                    {picked && <Check className="w-3 h-3" strokeWidth={3} />}
-                  </span>
-                </button>
-              );
-            })}
+                    <Avatar user={u} size="sm" showStatus />
+                    <div className="flex-1 min-w-0">
+                      <div className="text-sm font-semibold truncate">{u.name}</div>
+                      <div className="text-[11px] text-cx-muted tabular-nums">
+                        {u.phone}
+                      </div>
+                    </div>
+                    <span
+                      className={`w-5 h-5 rounded-full flex items-center justify-center border transition ${
+                        picked
+                          ? "bg-cx-emerald border-cx-emerald text-white"
+                          : "border-cx-border"
+                      }`}
+                    >
+                      {picked && <Check className="w-3 h-3" strokeWidth={3} />}
+                    </span>
+                  </button>
+                );
+              })
+            )}
           </div>
 
           <div className="p-4 border-t border-cx-border flex items-center justify-end gap-2">

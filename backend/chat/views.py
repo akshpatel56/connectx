@@ -17,6 +17,7 @@ from .models import (
     ConversationMember,
     Message,
     MessageReaction,
+    SavedContact,
     User,
     get_or_create_direct_conversation,
     normalize_phone,
@@ -30,6 +31,7 @@ from .serializers import (
     MessageSerializer,
     ProfileUpdateSerializer,
     RegisterSerializer,
+    SavedContactSerializer,
     UserPublicSerializer,
     is_blocked_either_way,
 )
@@ -118,19 +120,110 @@ class MeView(APIView):
         return Response(UserPublicSerializer(user, context={"request": request}).data)
 
 
-class UserDirectoryView(APIView):
-    """Search registered ConnectX users by mobile number or name."""
+class SavedContactsView(APIView):
+    """Private WhatsApp-style contact book: users only see contacts they explicitly saved."""
 
     def get(self, request):
         q = (request.query_params.get("q") or "").strip()
-        qs = User.objects.exclude(id=request.user.id).filter(is_active=True)
-
+        qs = (
+            SavedContact.objects.filter(owner=request.user, contact_user__is_active=True)
+            .select_related("contact_user")
+        )
         if q:
             digits = "".join(ch for ch in q if ch.isdigit())
-            norm = normalize_phone(q)
+            filters = (
+                Q(nickname__icontains=q)
+                | Q(contact_user__name__icontains=q)
+                | Q(contact_user__phone__icontains=q)
+            )
+            if len(digits) >= 3:
+                filters |= Q(contact_user__phone__icontains=digits)
+            qs = qs.filter(filters)
+
+        qs = qs.order_by("-contact_user__is_online", "nickname", "contact_user__name")
+        blocked_ids = set(
+            BlockedUser.objects.filter(blocker=request.user).values_list("blocked_id", flat=True)
+        )
+        data = SavedContactSerializer(qs, many=True, context={"request": request}).data
+        for item in data:
+            item["is_blocked"] = item["user"]["id"] in blocked_ids
+            # Expose display_name convenience on nested user object too
+            if item.get("display_name"):
+                item["user"]["saved_name"] = item["display_name"]
+        return Response(data)
+
+    def post(self, request):
+        raw_phone = (request.data.get("phone") or "").strip()
+        nickname = (request.data.get("nickname") or "").strip()[:120]
+        if not raw_phone:
+            return Response(
+                {"detail": "Enter a mobile number to save."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        norm = normalize_phone(raw_phone)
+        digits = "".join(ch for ch in norm if ch.isdigit())
+        if len(digits) < 7 or len(digits) > 15:
+            return Response(
+                {"detail": "Enter a valid mobile number (7–15 digits)."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        target = User.objects.filter(phone=norm, is_active=True).first()
+        if not target and len(digits) >= 10:
+            target = User.objects.filter(phone__endswith=digits[-10:], is_active=True).first()
+
+        if not target:
+            return Response(
+                {"detail": "This mobile number is not registered on ConnectX yet."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+        if target.id == request.user.id:
+            return Response(
+                {"detail": "You cannot save your own mobile number."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        entry, created = SavedContact.objects.get_or_create(
+            owner=request.user,
+            contact_user=target,
+            defaults={"nickname": nickname},
+        )
+        if not created and nickname:
+            entry.nickname = nickname
+            entry.save(update_fields=["nickname"])
+
+        data = SavedContactSerializer(entry, context={"request": request}).data
+        return Response(
+            data,
+            status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+    def patch(self, request, user_id):
+        entry = get_object_or_404(
+            SavedContact, owner=request.user, contact_user_id=user_id
+        )
+        entry.nickname = (request.data.get("nickname") or "").strip()[:120]
+        entry.save(update_fields=["nickname"])
+        return Response(SavedContactSerializer(entry, context={"request": request}).data)
+
+    def delete(self, request, user_id):
+        SavedContact.objects.filter(owner=request.user, contact_user_id=user_id).delete()
+        return Response({"removed": True, "user_id": int(user_id)})
+
+
+class UserDirectoryView(APIView):
+    """Privacy-first lookup: returns ONLY the user's own saved contacts (no public directory)."""
+
+    def get(self, request):
+        q = (request.query_params.get("q") or "").strip()
+        saved_ids = SavedContact.objects.filter(owner=request.user).values_list(
+            "contact_user_id", flat=True
+        )
+        qs = User.objects.filter(id__in=saved_ids, is_active=True)
+        if q:
+            digits = "".join(ch for ch in q if ch.isdigit())
             filters = Q(name__icontains=q) | Q(phone__icontains=q)
-            if norm:
-                filters |= Q(phone__icontains=norm)
             if len(digits) >= 4:
                 filters |= Q(phone__icontains=digits)
             qs = qs.filter(filters)

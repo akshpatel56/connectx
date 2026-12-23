@@ -6,6 +6,7 @@ from .models import (
     ConversationMember,
     Message,
     MessageReaction,
+    SavedContact,
     User,
 )
 
@@ -56,3 +57,9 @@ class CallAdmin(admin.ModelAdmin):
 @admin.register(BlockedUser)
 class BlockedUserAdmin(admin.ModelAdmin):
     list_display = ("id", "blocker", "blocked", "created_at")
+
+
+@admin.register(SavedContact)
+class SavedContactAdmin(admin.ModelAdmin):
+    list_display = ("id", "owner", "contact_user", "nickname", "created_at")
+    search_fields = ("owner__phone", "contact_user__phone", "nickname")

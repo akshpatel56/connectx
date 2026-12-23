@@ -129,6 +129,21 @@ export const api = {
       body: formData,
     }),
   searchUsers: (q = "") => apiFetch(`/users/?q=${encodeURIComponent(q)}`),
+  getContacts: (q = "") => apiFetch(`/contacts/?q=${encodeURIComponent(q)}`),
+  saveContact: (phone, nickname = "") =>
+    apiFetch("/contacts/", {
+      method: "POST",
+      body: JSON.stringify({ phone, nickname }),
+    }),
+  updateContact: (userId, nickname) =>
+    apiFetch(`/contacts/${userId}/`, {
+      method: "PATCH",
+      body: JSON.stringify({ nickname }),
+    }),
+  removeContact: (userId) =>
+    apiFetch(`/contacts/${userId}/`, {
+      method: "DELETE",
+    }),
   getConversations: () => apiFetch("/conversations/"),
   startConversation: (payload) =>
     apiFetch("/conversations/", {

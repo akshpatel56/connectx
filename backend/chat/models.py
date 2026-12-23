@@ -241,6 +241,25 @@ class BlockedUser(models.Model):
         return f"{self.blocker.phone} blocked {self.blocked.phone}"
 
 
+class SavedContact(models.Model):
+    owner = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="saved_contacts"
+    )
+    contact_user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="saved_by_entries"
+    )
+    nickname = models.CharField(max_length=120, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "connectx_saved_contact"
+        unique_together = ("owner", "contact_user")
+        ordering = ["nickname", "contact_user__name"]
+
+    def __str__(self):
+        return f"{self.owner.phone} saved {self.contact_user.phone}"
+
+
 def get_or_create_direct_conversation(user_a_id: int, user_b_id: int):
     """Find or create the single 1-on-1 conversation between two users (no duplicate chats)."""
     with transaction.atomic():
