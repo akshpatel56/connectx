@@ -441,6 +441,8 @@ export default function App() {
 
   const {
     callState,
+    audioBlocked,
+    enableRemoteAudio,
     remoteAudioRef,
     remoteVideoRef,
     localVideoRef,
@@ -724,8 +726,13 @@ export default function App() {
 
   return (
     <div className="h-[100dvh] w-screen overflow-hidden flex flex-col bg-cx-app text-cx-ink">
-      {/* Hidden audio element for remote WebRTC audio stream */}
-      <audio ref={remoteAudioRef} autoPlay playsInline className="hidden" />
+      {/* Remote WebRTC audio stream (use opacity-0 instead of display:none so mobile browsers play audio reliably) */}
+      <audio
+        ref={remoteAudioRef}
+        autoPlay
+        playsInline
+        className="w-0 h-0 opacity-0 pointer-events-none fixed"
+      />
 
       {/* Main 3-column shell */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
@@ -941,6 +948,8 @@ export default function App() {
       {/* Incoming / Active Voice & Video Call Overlay */}
       <CallOverlay
         callState={callState}
+        audioBlocked={audioBlocked}
+        onEnableAudio={enableRemoteAudio}
         remoteVideoRef={remoteVideoRef}
         localVideoRef={localVideoRef}
         onAccept={acceptCall}

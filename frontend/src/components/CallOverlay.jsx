@@ -15,6 +15,8 @@ import { formatDuration } from "../lib/format";
 
 export default function CallOverlay({
   callState,
+  audioBlocked,
+  onEnableAudio,
   remoteVideoRef,
   localVideoRef,
   onAccept,
@@ -103,16 +105,29 @@ export default function CallOverlay({
             : "w-full max-w-sm rounded-3xl bg-gradient-to-b from-[#13252d] via-[#0e1b21] to-[#0a1317] p-6 sm:p-7 flex flex-col items-center text-center"
         }`}
       >
-        {/* Remote Video Stream */}
+        {/* Remote Video Stream (muted because remoteAudioRef plays unified audio cleanly) */}
         {isVideo && (
           <video
             ref={remoteVideoRef}
             autoPlay
+            muted
             playsInline
             className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-300 ${
               showLiveVideo ? "opacity-100" : "opacity-0 pointer-events-none"
             }`}
           />
+        )}
+
+        {/* Fallback button only if mobile browser blocked autoplay audio */}
+        {audioBlocked && status === "connected" && (
+          <button
+            type="button"
+            onClick={onEnableAudio}
+            className="absolute top-16 left-1/2 -translate-x-1/2 z-30 px-4 py-2 rounded-full bg-amber-500 text-black text-xs font-bold shadow-glass flex items-center gap-1.5 animate-pulse"
+          >
+            <Volume2 className="w-4 h-4" />
+            Tap to turn on sound
+          </button>
         )}
 
         {/* Scrim gradient over video */}
