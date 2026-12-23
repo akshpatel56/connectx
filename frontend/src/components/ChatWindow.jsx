@@ -110,6 +110,8 @@ export default function ChatWindow({
   onToggleInfo,
   onBackMobile,
   onPreviewImage,
+  enterToSend = true,
+  showReadReceipts = true,
   onToast,
 }) {
   const [text, setText] = useState("");
@@ -408,7 +410,7 @@ export default function ChatWindow({
   };
 
   const handleKeyDown = (e) => {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && !e.shiftKey && enterToSend) {
       e.preventDefault();
       handleSubmit(e);
     }
@@ -1207,7 +1209,7 @@ export default function ChatWindow({
                       )}
 
                       {msg.content && (
-                        <p className="text-[14px] leading-relaxed whitespace-pre-wrap break-words pr-4">
+                        <p className="cx-msg-text text-[14px] leading-relaxed whitespace-pre-wrap break-words pr-4">
                           {msg.content}
                         </p>
                       )}
@@ -1263,7 +1265,7 @@ export default function ChatWindow({
                     {isMine && !isDeleted && (
                       msg.pending ? (
                         <span className="text-[9px]">•••</span>
-                      ) : msg.is_read ? (
+                      ) : showReadReceipts && msg.is_read ? (
                         <CheckCheck className="w-3.5 h-3.5 text-cx-tick" />
                       ) : (
                         <Check className="w-3.5 h-3.5" />

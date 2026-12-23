@@ -128,6 +128,16 @@ export const api = {
       method: "PATCH",
       body: formData,
     }),
+  changePassword: (oldPassword, newPassword) =>
+    apiFetch("/auth/change-password/", {
+      method: "POST",
+      body: JSON.stringify({ old_password: oldPassword, new_password: newPassword }),
+    }),
+  deleteAccount: (password) =>
+    apiFetch("/auth/me/", {
+      method: "DELETE",
+      body: JSON.stringify({ password }),
+    }),
   searchUsers: (q = "") => apiFetch(`/users/?q=${encodeURIComponent(q)}`),
   getContacts: (q = "") => apiFetch(`/contacts/?q=${encodeURIComponent(q)}`),
   saveContact: (phone, nickname = "") =>

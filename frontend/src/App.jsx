@@ -46,6 +46,19 @@ export default function App() {
   const [notifPermission, setNotifPermission] = useState(() =>
     typeof Notification !== "undefined" ? Notification.permission : "denied"
   );
+  const [chatPrefs, setChatPrefs] = useState(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem("connectx_chat_prefs") || "{}");
+      return {
+        wallpaper: saved.wallpaper || "default",
+        fontSize: saved.fontSize || "md",
+        readReceipts: saved.readReceipts !== false,
+        enterToSend: saved.enterToSend !== false,
+      };
+    } catch {
+      return { wallpaper: "default", fontSize: "md", readReceipts: true, enterToSend: true };
+    }
+  });
 
   const [activeTab, setActiveTab] = useState("chats");
   const [conversations, setConversations] = useState([]);
@@ -91,6 +104,17 @@ export default function App() {
     }
     localStorage.setItem("connectx_theme", theme);
   }, [theme]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.setAttribute("data-wallpaper", chatPrefs.wallpaper || "default");
+    root.setAttribute("data-font-size", chatPrefs.fontSize || "md");
+    localStorage.setItem("connectx_chat_prefs", JSON.stringify(chatPrefs));
+  }, [chatPrefs]);
+
+  const updateChatPrefs = useCallback((patch) => {
+    setChatPrefs((prev) => ({ ...prev, ...patch }));
+  }, []);
 
   const pushToast = useCallback((message, type = "info") => {
     const id = `${Date.now()}-${Math.random()}`;
@@ -962,6 +986,7 @@ export default function App() {
             )}
             {activeTab === "settings" && (
               <SettingsPanel
+                user={user}
                 theme={theme}
                 onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
                 soundEnabled={soundEnabled}
@@ -971,6 +996,17 @@ export default function App() {
                 onLogout={handleLogout}
                 onEnableNotifications={handleEnableNotifications}
                 notifPermission={notifPermission}
+                onOpenProfile={() => setActiveTab("profile")}
+                chatPrefs={chatPrefs}
+                onUpdateChatPrefs={updateChatPrefs}
+                conversationsCount={conversations.length}
+                callsCount={calls.length}
+                onClearCalls={handleClearCalls}
+                onJumpToChat={(convId) => {
+                  setActiveTab("chats");
+                  handleSelectConversation(convId);
+                }}
+                onToast={pushToast}
               />
             )}
           </div>
@@ -1041,6 +1077,8 @@ export default function App() {
                   onToggleInfo={() => setShowInfoDrawer((v) => !v)}
                   onBackMobile={() => setMobileShowChat(false)}
                   onPreviewImage={(url, name) => setLightboxMedia({ url, name })}
+                  enterToSend={chatPrefs.enterToSend}
+                  showReadReceipts={chatPrefs.readReceipts}
                   onToast={pushToast}
                 />
               </div>

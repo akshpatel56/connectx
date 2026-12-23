@@ -123,6 +123,39 @@ class MeView(APIView):
         user = serializer.save()
         return Response(UserPublicSerializer(user, context={"request": request}).data)
 
+    def delete(self, request):
+        """Permanently delete the authenticated user's own account (password required)."""
+        password = request.data.get("password") or ""
+        if not request.user.check_password(password):
+            return Response(
+                {"detail": "Incorrect password. Account was not deleted."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        user = request.user
+        if user.profile_image:
+            user.profile_image.delete(save=False)
+        user.delete()
+        return Response({"deleted": True})
+
+
+class ChangePasswordView(APIView):
+    def post(self, request):
+        old_password = request.data.get("old_password") or ""
+        new_password = request.data.get("new_password") or ""
+        if not request.user.check_password(old_password):
+            return Response(
+                {"detail": "Current password is incorrect."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if len(new_password) < 6:
+            return Response(
+                {"detail": "New password must be at least 6 characters."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        request.user.set_password(new_password)
+        request.user.save()
+        return Response({"changed": True})
+
 
 class SavedContactsView(APIView):
     """Private WhatsApp-style contact book: users only see contacts they explicitly saved."""

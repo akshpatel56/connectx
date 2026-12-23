@@ -81,6 +81,48 @@ body,
   background-position: 0 0, 14px 14px;
 }
 
+/* Custom Chat Wallpapers selectable from Settings -> Chats */
+[data-wallpaper="emerald"] .cx-chat-wallpaper {
+  background-color: #06211c;
+  background-image:
+    radial-gradient(rgba(37, 211, 102, 0.11) 1.2px, transparent 1.2px),
+    radial-gradient(rgba(0, 168, 132, 0.08) 1.2px, transparent 1.2px);
+  background-size: 32px 32px;
+  background-position: 0 0, 16px 16px;
+}
+
+[data-wallpaper="midnight"] .cx-chat-wallpaper {
+  background-color: #0b132b;
+  background-image:
+    radial-gradient(rgba(96, 165, 250, 0.11) 1.2px, transparent 1.2px);
+  background-size: 26px 26px;
+}
+
+[data-wallpaper="sand"] .cx-chat-wallpaper {
+  background-color: #efe4d2;
+  background-image:
+    radial-gradient(rgba(120, 80, 40, 0.08) 1.2px, transparent 1.2px);
+  background-size: 26px 26px;
+}
+
+[data-wallpaper="solid"] .cx-chat-wallpaper {
+  background-image: none;
+}
+
+/* Live Chat Font Size selectable from Settings -> Chats */
+[data-font-size="sm"] .cx-msg-text {
+  font-size: 12.5px !important;
+  line-height: 1.45 !important;
+}
+[data-font-size="md"] .cx-msg-text {
+  font-size: 14px !important;
+  line-height: 1.5 !important;
+}
+[data-font-size="lg"] .cx-msg-text {
+  font-size: 16px !important;
+  line-height: 1.55 !important;
+}
+
 /* Custom slim scrollbars & smooth mobile touch scroll */
 .cx-scroll {
   -webkit-overflow-scrolling: touch;

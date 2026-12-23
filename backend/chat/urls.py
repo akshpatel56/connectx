@@ -3,6 +3,7 @@ from rest_framework_simplejwt.views import TokenRefreshView
 from .views import (
     BlockedUsersView,
     CallHistoryView,
+    ChangePasswordView,
     ConversationDetailView,
     ConversationClearView,
     ConversationListCreateView,
@@ -30,6 +31,7 @@ urlpatterns = [
     path("auth/login/", LoginView.as_view(), name="login"),
     path("auth/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
     path("auth/me/", MeView.as_view(), name="me"),
+    path("auth/change-password/", ChangePasswordView.as_view(), name="change_password"),
     # Private saved contacts & privacy-first lookup
     path("contacts/", SavedContactsView.as_view(), name="saved_contacts"),
     path("contacts/<int:user_id>/", SavedContactsView.as_view(), name="saved_contact_detail"),
