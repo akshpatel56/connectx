@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  CircleDashed,
   Lock,
   MessageCircle,
   Phone,
   Search,
   Settings,
   Trash2,
-  User as UserIcon,
   Users,
   WifiOff,
   X,
@@ -20,10 +20,13 @@ import ChatWindow from "./components/ChatWindow";
 import ContactInfoDrawer from "./components/ContactInfoDrawer";
 import ContactsPanel from "./components/ContactsPanel";
 import CreateGroupModal from "./components/CreateGroupModal";
+import CreateStatusModal from "./components/CreateStatusModal";
 import MediaLightbox from "./components/MediaLightbox";
 import ProfilePanel from "./components/ProfilePanel";
 import SettingsPanel from "./components/SettingsPanel";
 import SidebarRail from "./components/SidebarRail";
+import StatusPanel from "./components/StatusPanel";
+import StatusViewerModal from "./components/StatusViewerModal";
 import { useConnectXSocket } from "./hooks/useConnectXSocket";
 import { useWebRTCCall } from "./hooks/useWebRTCCall";
 import {
@@ -67,6 +70,10 @@ export default function App() {
   const [typingMap, setTypingMap] = useState({});
   const [calls, setCalls] = useState([]);
   const [blockedUsers, setBlockedUsers] = useState([]);
+  const [myStatuses, setMyStatuses] = useState([]);
+  const [contactStatuses, setContactStatuses] = useState([]);
+  const [showCreateStatus, setShowCreateStatus] = useState(false);
+  const [viewingStatus, setViewingStatus] = useState(null); // { group, isMine }
   const [showInfoDrawer, setShowInfoDrawer] = useState(false);
   const [showCreateGroup, setShowCreateGroup] = useState(false);
   const [confirmClearChat, setConfirmClearChat] = useState(false);
@@ -171,6 +178,16 @@ export default function App() {
     }
   }, []);
 
+  const loadStatuses = useCallback(async () => {
+    try {
+      const data = await api.getStatuses();
+      setMyStatuses(data.my_statuses || []);
+      setContactStatuses(data.contact_statuses || []);
+    } catch {
+      // ignore
+    }
+  }, []);
+
   const loadMessages = useCallback(
     async (convId) => {
       try {
@@ -198,7 +215,8 @@ export default function App() {
     loadConversations();
     loadCalls();
     loadBlocked();
-  }, [token, loadConversations, loadCalls, loadBlocked]);
+    loadStatuses();
+  }, [token, loadConversations, loadCalls, loadBlocked, loadStatuses]);
 
   const handleWsEvent = useCallback(
     (data) => {
@@ -901,6 +919,54 @@ export default function App() {
     [calls, user?.id]
   );
 
+  const hasUnseenStatus = useMemo(
+    () => contactStatuses.some((g) => g.has_unseen),
+    [contactStatuses]
+  );
+
+  const handleMarkStatusViewed = useCallback(async (statusId) => {
+    try {
+      await api.markStatusViewed(statusId);
+      setContactStatuses((prev) =>
+        prev.map((g) => {
+          const updated = g.statuses.map((s) =>
+            s.id === statusId ? { ...s, is_viewed: true } : s
+          );
+          return {
+            ...g,
+            statuses: updated,
+            has_unseen: updated.some((s) => !s.is_viewed),
+          };
+        })
+      );
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleDeleteStatus = useCallback(
+    async (statusId) => {
+      try {
+        await api.deleteStatus(statusId);
+        setMyStatuses((prev) => {
+          const next = prev.filter((s) => s.id !== statusId);
+          setViewingStatus((v) =>
+            v && v.isMine
+              ? next.length > 0
+                ? { ...v, group: { ...v.group, statuses: next } }
+                : null
+              : v
+          );
+          return next;
+        });
+        pushToast("Status deleted", "info");
+      } catch (err) {
+        pushToast(err.message || "Could not delete status.", "error");
+      }
+    },
+    [pushToast]
+  );
+
   if (!token || !user) {
     return <AuthScreen onAuthenticated={handleAuthenticated} />;
   }
@@ -925,6 +991,7 @@ export default function App() {
           }}
           unreadTotal={unreadTotal}
           missedCalls={missedCallsCount}
+          hasUnseenStatus={hasUnseenStatus}
           theme={theme}
           onToggleTheme={() => setTheme((t) => (t === "dark" ? "light" : "dark"))}
           user={user}
@@ -955,6 +1022,15 @@ export default function App() {
                 onOpenContacts={() => setActiveTab("contacts")}
                 onOpenCreateGroup={() => setShowCreateGroup(true)}
                 onRequestDeleteChat={(conv) => setDeleteTargetConv(conv)}
+              />
+            )}
+            {activeTab === "status" && (
+              <StatusPanel
+                user={user}
+                myStatuses={myStatuses}
+                contactStatuses={contactStatuses}
+                onOpenCreate={() => setShowCreateStatus(true)}
+                onViewGroup={(group, isMine) => setViewingStatus({ group, isMine })}
               />
             )}
             {activeTab === "contacts" && (
@@ -1015,9 +1091,9 @@ export default function App() {
           <nav className="md:hidden min-h-[58px] border-t border-cx-border bg-cx-rail grid grid-cols-5 shrink-0 cx-safe-bottom">
             {[
               { id: "chats", label: "Chats", icon: MessageCircle, badge: unreadTotal },
+              { id: "status", label: "Status", icon: CircleDashed, dot: hasUnseenStatus },
               { id: "calls", label: "Calls", icon: Phone, badge: missedCallsCount },
               { id: "contacts", label: "Contacts", icon: Users, badge: 0 },
-              { id: "profile", label: "Profile", icon: UserIcon, badge: 0 },
               { id: "settings", label: "More", icon: Settings, badge: 0 },
             ].map((item) => {
               const Icon = item.icon;
@@ -1037,6 +1113,9 @@ export default function App() {
                     <span className="absolute top-1 left-1/2 translate-x-1 min-w-[16px] h-4 px-1 rounded-full bg-cx-emerald text-white text-[9px] font-bold flex items-center justify-center tabular-nums">
                       {item.badge > 99 ? "99+" : item.badge}
                     </span>
+                  )}
+                  {item.dot && (
+                    <span className="absolute top-1.5 left-1/2 translate-x-2 w-2 h-2 rounded-full bg-[#25D366]" />
                   )}
                 </button>
               );
@@ -1142,6 +1221,24 @@ export default function App() {
           )}
         </main>
       </div>
+
+      {/* Create Status Modal */}
+      <CreateStatusModal
+        open={showCreateStatus}
+        onClose={() => setShowCreateStatus(false)}
+        onCreated={loadStatuses}
+        onToast={pushToast}
+      />
+
+      {/* Full-Screen Status Viewer */}
+      <StatusViewerModal
+        group={viewingStatus?.group}
+        isMine={Boolean(viewingStatus?.isMine)}
+        onClose={() => setViewingStatus(null)}
+        onViewed={handleMarkStatusViewed}
+        onDelete={handleDeleteStatus}
+        onReply={(statusUser) => handleStartChat({ user_id: statusUser.id })}
+      />
 
       {/* Create Group Modal */}
       <CreateGroupModal

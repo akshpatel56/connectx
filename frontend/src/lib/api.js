@@ -227,6 +227,20 @@ export const api = {
       body: JSON.stringify({ target_lang: targetLang }),
     }),
   getStarredMessages: () => apiFetch("/messages/starred/"),
+  getStatuses: () => apiFetch("/statuses/"),
+  createStatus: (formData) =>
+    apiFetch("/statuses/", {
+      method: "POST",
+      body: formData,
+    }),
+  deleteStatus: (statusId) =>
+    apiFetch(`/statuses/${statusId}/`, {
+      method: "DELETE",
+    }),
+  markStatusViewed: (statusId) =>
+    apiFetch(`/statuses/${statusId}/view/`, {
+      method: "POST",
+    }),
   reactMessage: (messageId, emoji) =>
     apiFetch(`/messages/${messageId}/react/`, {
       method: "POST",

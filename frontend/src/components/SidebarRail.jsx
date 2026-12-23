@@ -1,5 +1,6 @@
 import React from "react";
 import {
+  CircleDashed,
   MessageCircle,
   Moon,
   Phone,
@@ -15,6 +16,7 @@ export default function SidebarRail({
   onSelectTab,
   unreadTotal,
   missedCalls,
+  hasUnseenStatus,
   theme,
   onToggleTheme,
   user,
@@ -22,6 +24,7 @@ export default function SidebarRail({
 }) {
   const navItems = [
     { id: "chats", label: "Chats", icon: MessageCircle, badge: unreadTotal },
+    { id: "status", label: "Status", icon: CircleDashed, dot: hasUnseenStatus },
     { id: "calls", label: "Calls", icon: Phone, badge: missedCalls },
     { id: "contacts", label: "Contacts", icon: Users, badge: 0 },
   ];
@@ -65,6 +68,9 @@ export default function SidebarRail({
                     {item.badge > 99 ? "99+" : item.badge}
                   </span>
                 )}
+                {item.dot && (
+                  <span className="absolute top-2 right-2 w-2.5 h-2.5 rounded-full bg-[#25D366] ring-2 ring-cx-rail" />
+                )}
               </button>
             );
           })}
@@ -78,17 +84,13 @@ export default function SidebarRail({
           title={theme === "dark" ? "Switch to Light mode" : "Switch to Dark mode"}
           className="w-11 h-11 rounded-2xl flex items-center justify-center text-cx-muted hover:bg-cx-hover hover:text-cx-ink transition"
         >
-          {theme === "dark" ? (
-            <Sun className="w-5 h-5" />
-          ) : (
-            <Moon className="w-5 h-5" />
-          )}
+          {theme === "dark" ? <Sun className="w-5 h-5" /> : <Moon className="w-5 h-5" />}
         </button>
 
         <button
           type="button"
           onClick={() => onSelectTab("settings")}
-          title="Settings & Blocked Users"
+          title="Settings"
           className={`w-11 h-11 rounded-2xl flex items-center justify-center transition ${
             activeTab === "settings"
               ? "bg-cx-emerald/15 text-cx-emerald"

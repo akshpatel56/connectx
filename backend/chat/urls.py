@@ -22,6 +22,9 @@ from .views import (
     RegisterView,
     SavedContactsView,
     StarredMessagesView,
+    StatusDetailView,
+    StatusListCreateView,
+    StatusMarkView,
     UserDirectoryView,
 )
 
@@ -65,6 +68,10 @@ urlpatterns = [
     path("messages/<int:message_id>/pin/", MessagePinView.as_view(), name="message_pin"),
     path("messages/<int:message_id>/forward/", MessageForwardView.as_view(), name="message_forward"),
     path("messages/<int:message_id>/translate/", MessageTranslateView.as_view(), name="message_translate"),
+    # 24-hour Status / Stories
+    path("statuses/", StatusListCreateView.as_view(), name="statuses"),
+    path("statuses/<int:status_id>/", StatusDetailView.as_view(), name="status_delete"),
+    path("statuses/<int:status_id>/view/", StatusMarkView.as_view(), name="status_view"),
     # Calls
     path("calls/", CallHistoryView.as_view(), name="calls"),
     path("calls/clear/", CallHistoryView.as_view(), name="calls_clear"),

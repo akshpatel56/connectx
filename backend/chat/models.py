@@ -1,4 +1,5 @@
 import re
+from datetime import timedelta
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
 from django.db import models, transaction
 from django.utils import timezone
@@ -301,6 +302,50 @@ class StarredMessage(models.Model):
         db_table = "connectx_starred_message"
         unique_together = ("user", "message")
         ordering = ["-created_at"]
+
+
+def default_status_expiry():
+    return timezone.now() + timedelta(hours=24)
+
+
+class StatusUpdate(models.Model):
+    TYPE_CHOICES = [
+        ("text", "Text"),
+        ("image", "Image"),
+        ("video", "Video"),
+    ]
+
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="status_updates"
+    )
+    status_type = models.CharField(max_length=12, choices=TYPE_CHOICES, default="text")
+    text = models.TextField(blank=True, default="")
+    bg_color = models.CharField(max_length=60, blank=True, default="emerald")
+    media = models.FileField(upload_to="statuses/", blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+    expires_at = models.DateTimeField(default=default_status_expiry, db_index=True)
+
+    class Meta:
+        db_table = "connectx_status_update"
+        ordering = ["created_at"]
+
+    def __str__(self):
+        return f"Status #{self.id} by {self.user.phone} ({self.status_type})"
+
+
+class StatusView(models.Model):
+    status = models.ForeignKey(
+        StatusUpdate, on_delete=models.CASCADE, related_name="views"
+    )
+    viewer = models.ForeignKey(
+        User, on_delete=models.CASCADE, related_name="viewed_statuses"
+    )
+    viewed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = "connectx_status_view"
+        unique_together = ("status", "viewer")
+        ordering = ["-viewed_at"]
 
 
 def get_or_create_direct_conversation(user_a_id: int, user_b_id: int):

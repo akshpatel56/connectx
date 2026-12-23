@@ -9,6 +9,8 @@ from .models import (
     MessageReaction,
     SavedContact,
     StarredMessage,
+    StatusUpdate,
+    StatusView,
     User,
 )
 
@@ -75,3 +77,14 @@ class StarredMessageAdmin(admin.ModelAdmin):
 @admin.register(HiddenMessage)
 class HiddenMessageAdmin(admin.ModelAdmin):
     list_display = ("id", "user", "message", "created_at")
+
+
+@admin.register(StatusUpdate)
+class StatusUpdateAdmin(admin.ModelAdmin):
+    list_display = ("id", "user", "status_type", "created_at", "expires_at")
+    list_filter = ("status_type",)
+
+
+@admin.register(StatusView)
+class StatusViewAdmin(admin.ModelAdmin):
+    list_display = ("id", "status", "viewer", "viewed_at")

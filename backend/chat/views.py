@@ -22,6 +22,8 @@ from .models import (
     MessageReaction,
     SavedContact,
     StarredMessage,
+    StatusUpdate,
+    StatusView,
     User,
     get_or_create_direct_conversation,
     normalize_phone,
@@ -36,6 +38,7 @@ from .serializers import (
     ProfileUpdateSerializer,
     RegisterSerializer,
     SavedContactSerializer,
+    StatusUpdateSerializer,
     UserPublicSerializer,
     is_blocked_either_way,
 )
@@ -979,6 +982,132 @@ class StarredMessagesView(APIView):
                 msgs, many=True, context={"request": request, "starred_ids": starred_ids}
             ).data
         )
+
+
+class StatusListCreateView(APIView):
+    """24-hour WhatsApp-style Status updates visible only to self + Saved Contacts."""
+
+    parser_classes = [MultiPartParser, FormParser, JSONParser]
+
+    def get(self, request):
+        now = timezone.now()
+        # Clean up expired media rows lazily
+        expired = StatusUpdate.objects.filter(expires_at__lte=now)
+        for st in expired.exclude(media=""):
+            if st.media:
+                st.media.delete(save=False)
+        expired.delete()
+
+        my_qs = StatusUpdate.objects.filter(user=request.user, expires_at__gt=now).order_by("created_at")
+        my_statuses = StatusUpdateSerializer(my_qs, many=True, context={"request": request}).data
+
+        saved_entries = (
+            SavedContact.objects.filter(owner=request.user, contact_user__is_active=True)
+            .select_related("contact_user")
+        )
+        saved_map = {
+            e.contact_user_id: (e.nickname.strip() if e.nickname and e.nickname.strip() else e.contact_user.name)
+            for e in saved_entries
+        }
+
+        contact_qs = (
+            StatusUpdate.objects.filter(
+                user_id__in=list(saved_map.keys()),
+                expires_at__gt=now,
+            )
+            .select_related("user")
+            .order_by("created_at")
+        )
+        viewed_ids = set(
+            StatusView.objects.filter(viewer=request.user, status__expires_at__gt=now).values_list(
+                "status_id", flat=True
+            )
+        )
+
+        grouped = {}
+        for st in contact_qs:
+            uid = st.user_id
+            if uid not in grouped:
+                grouped[uid] = {
+                    "user": UserPublicSerializer(st.user, context={"request": request}).data,
+                    "display_name": saved_map.get(uid, st.user.name),
+                    "statuses": [],
+                    "has_unseen": False,
+                    "latest_at": st.created_at.isoformat(),
+                }
+            data = StatusUpdateSerializer(
+                st, context={"request": request, "viewed_ids": viewed_ids}
+            ).data
+            grouped[uid]["statuses"].append(data)
+            if not data["is_viewed"]:
+                grouped[uid]["has_unseen"] = True
+            grouped[uid]["latest_at"] = st.created_at.isoformat()
+
+        contact_groups = sorted(
+            grouped.values(),
+            key=lambda g: (not g["has_unseen"], g["latest_at"]),
+            reverse=False,
+        )
+        # Put unseen first, then most recent first within each bucket
+        unseen = sorted([g for g in contact_groups if g["has_unseen"]], key=lambda g: g["latest_at"], reverse=True)
+        seen = sorted([g for g in contact_groups if not g["has_unseen"]], key=lambda g: g["latest_at"], reverse=True)
+
+        return Response(
+            {
+                "my_statuses": my_statuses,
+                "contact_statuses": unseen + seen,
+            }
+        )
+
+    def post(self, request):
+        text = (request.data.get("text") or "").strip()
+        bg_color = (request.data.get("bg_color") or "emerald").strip()[:60]
+        uploaded = request.FILES.get("media")
+
+        if not text and not uploaded:
+            return Response(
+                {"detail": "Write a status text or upload a photo/video."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        status_type = "text"
+        if uploaded:
+            ctype = (uploaded.content_type or "").lower()
+            status_type = "video" if ctype.startswith("video/") else "image"
+
+        st = StatusUpdate.objects.create(
+            user=request.user,
+            status_type=status_type,
+            text=text[:500],
+            bg_color=bg_color,
+            media=uploaded,
+        )
+        return Response(
+            StatusUpdateSerializer(st, context={"request": request}).data,
+            status=status.HTTP_201_CREATED,
+        )
+
+
+class StatusDetailView(APIView):
+    def delete(self, request, status_id):
+        st = get_object_or_404(StatusUpdate, id=status_id)
+        if st.user_id != request.user.id:
+            return Response(
+                {"detail": "You can only delete your own status."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        if st.media:
+            st.media.delete(save=False)
+        st.delete()
+        return Response({"deleted": True, "status_id": int(status_id)})
+
+
+class StatusMarkView(APIView):
+    def post(self, request, status_id):
+        st = get_object_or_404(StatusUpdate, id=status_id)
+        if st.user_id != request.user.id:
+            StatusView.objects.get_or_create(status=st, viewer=request.user)
+        return Response({"viewed": True, "status_id": int(status_id)})
 
 
 class CallHistoryView(APIView):

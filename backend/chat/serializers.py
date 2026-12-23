@@ -9,6 +9,8 @@ from .models import (
     MessageReaction,
     SavedContact,
     StarredMessage,
+    StatusUpdate,
+    StatusView,
     User,
     normalize_phone,
 )
@@ -360,6 +362,60 @@ class SavedContactSerializer(serializers.ModelSerializer):
 
     def get_display_name(self, obj):
         return obj.nickname.strip() if obj.nickname and obj.nickname.strip() else obj.contact_user.name
+
+
+class StatusViewerSerializer(serializers.ModelSerializer):
+    viewer = UserPublicSerializer(read_only=True)
+
+    class Meta:
+        model = StatusView
+        fields = ["id", "viewer", "viewed_at"]
+
+
+class StatusUpdateSerializer(serializers.ModelSerializer):
+    user = UserPublicSerializer(read_only=True)
+    media_url = serializers.SerializerMethodField()
+    is_viewed = serializers.SerializerMethodField()
+    views_count = serializers.SerializerMethodField()
+    viewers = serializers.SerializerMethodField()
+
+    class Meta:
+        model = StatusUpdate
+        fields = [
+            "id",
+            "user",
+            "status_type",
+            "text",
+            "bg_color",
+            "media_url",
+            "is_viewed",
+            "views_count",
+            "viewers",
+            "created_at",
+            "expires_at",
+        ]
+
+    def get_media_url(self, obj):
+        return build_media_url(self.context.get("request"), obj.media)
+
+    def get_is_viewed(self, obj):
+        viewed_ids = self.context.get("viewed_ids")
+        if viewed_ids is not None:
+            return obj.id in viewed_ids
+        return False
+
+    def get_views_count(self, obj):
+        request = self.context.get("request")
+        if request and obj.user_id == request.user.id:
+            return obj.views.count()
+        return 0
+
+    def get_viewers(self, obj):
+        request = self.context.get("request")
+        if request and obj.user_id == request.user.id:
+            qs = obj.views.select_related("viewer").order_by("-viewed_at")[:50]
+            return StatusViewerSerializer(qs, many=True, context=self.context).data
+        return []
 
 
 def is_blocked_either_way(user_a: User, user_b: User) -> bool:
