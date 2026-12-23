@@ -18,6 +18,7 @@ from .models import (
     Message,
     MessageReaction,
     User,
+    get_or_create_direct_conversation,
     normalize_phone,
 )
 from .serializers import (
@@ -186,19 +187,7 @@ class ConversationListCreateView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        existing = (
-            Conversation.objects.filter(is_group=False, memberships__user=request.user)
-            .filter(memberships__user=target)
-            .annotate(member_count=Count("memberships", distinct=True))
-            .filter(member_count=2)
-            .first()
-        )
-        created = False
-        if not existing:
-            existing = Conversation.objects.create(is_group=False)
-            ConversationMember.objects.create(conversation=existing, user=request.user)
-            ConversationMember.objects.create(conversation=existing, user=target)
-            created = True
+        existing, created = get_or_create_direct_conversation(request.user.id, target.id)
 
         serializer = ConversationSerializer(existing, context={"request": request})
         return Response(

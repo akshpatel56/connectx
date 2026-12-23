@@ -10,6 +10,7 @@ from .models import (
     ConversationMember,
     Message,
     User,
+    get_or_create_direct_conversation,
 )
 from .serializers import CallSerializer, MessageSerializer
 
@@ -504,18 +505,8 @@ class ConnectXConsumer(AsyncWebsocketConsumer):
         )
         call = Call.objects.select_related("caller", "receiver").get(id=call.id)
 
-        # Find or create the 1:1 conversation so we can place an in-chat call bubble
-        conv = (
-            Conversation.objects.filter(is_group=False, memberships__user_id=caller_id)
-            .filter(memberships__user_id=receiver_id)
-            .annotate(member_count=Count("memberships", distinct=True))
-            .filter(member_count=2)
-            .first()
-        )
-        if not conv:
-            conv = Conversation.objects.create(is_group=False)
-            ConversationMember.objects.create(conversation=conv, user_id=caller_id)
-            ConversationMember.objects.create(conversation=conv, user_id=receiver_id)
+        # Find or create the single 1:1 conversation so all chats & call bubbles stay together
+        conv, _ = get_or_create_direct_conversation(caller_id, receiver_id)
 
         label = "Video call" if call_type == "video" else "Voice call"
         msg = Message.objects.create(

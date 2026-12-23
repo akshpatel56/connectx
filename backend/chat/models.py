@@ -1,6 +1,6 @@
 import re
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
-from django.db import models
+from django.db import models, transaction
 from django.utils import timezone
 
 
@@ -239,3 +239,29 @@ class BlockedUser(models.Model):
 
     def __str__(self):
         return f"{self.blocker.phone} blocked {self.blocked.phone}"
+
+
+def get_or_create_direct_conversation(user_a_id: int, user_b_id: int):
+    """Find or create the single 1-on-1 conversation between two users (no duplicate chats)."""
+    with transaction.atomic():
+        a_conv_ids = set(
+            ConversationMember.objects.filter(
+                user_id=user_a_id, conversation__is_group=False
+            ).values_list("conversation_id", flat=True)
+        )
+        if a_conv_ids:
+            shared_ids = list(
+                ConversationMember.objects.filter(
+                    user_id=user_b_id, conversation_id__in=a_conv_ids
+                )
+                .order_by("conversation_id")
+                .values_list("conversation_id", flat=True)
+            )
+            for conv_id in shared_ids:
+                if ConversationMember.objects.filter(conversation_id=conv_id).count() == 2:
+                    return Conversation.objects.get(id=conv_id), False
+
+        conv = Conversation.objects.create(is_group=False)
+        ConversationMember.objects.create(conversation=conv, user_id=user_a_id)
+        ConversationMember.objects.create(conversation=conv, user_id=user_b_id)
+        return conv, True
