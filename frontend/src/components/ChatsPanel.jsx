@@ -299,7 +299,7 @@ export default function ChatsPanel({
                         onRequestDeleteChat(conv);
                       }}
                       title={isGroup ? "Delete group" : "Delete chat"}
-                      className="w-8 h-8 rounded-xl flex items-center justify-center text-cx-subtle hover:text-white hover:bg-rose-500 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition shrink-0"
+                      className="w-8 h-8 rounded-xl flex items-center justify-center text-cx-subtle opacity-65 hover:opacity-100 hover:text-white hover:bg-rose-500 transition shrink-0"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>

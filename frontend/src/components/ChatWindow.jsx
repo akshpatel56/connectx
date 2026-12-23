@@ -549,6 +549,17 @@ export default function ChatWindow({
             <Search className="w-[18px] h-[18px]" />
           </button>
 
+          {(!isGroup || conversation.my_role === "admin") && onDeleteChat && (
+            <button
+              type="button"
+              onClick={onDeleteChat}
+              title={isGroup ? "Delete group" : "Delete chat"}
+              className="hidden sm:flex w-9 h-9 rounded-xl items-center justify-center text-cx-muted hover:bg-rose-500/15 hover:text-rose-400 transition"
+            >
+              <Trash2 className="w-[17px] h-[17px]" />
+            </button>
+          )}
+
           <div className="relative">
             <button
               type="button"
@@ -714,7 +725,17 @@ export default function ChatWindow({
                   : `Missed ${isVid ? "video" : "voice"} call`;
 
               return (
-                <div key={entry.key} className={`flex ${isMine ? "justify-end" : "justify-start"}`}>
+                <div key={entry.key} className={`flex group items-center gap-1.5 ${isMine ? "justify-end" : "justify-start"}`}>
+                  {isMine && msg.id && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteMessage(msg.id)}
+                      title="Delete call log"
+                      className="w-7 h-7 rounded-lg flex items-center justify-center text-cx-subtle hover:text-white hover:bg-rose-500 sm:opacity-0 sm:group-hover:opacity-100 transition shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => !blocked && other && onStartCall(other, isVid ? "video" : "audio")}
