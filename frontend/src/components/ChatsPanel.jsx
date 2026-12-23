@@ -10,6 +10,7 @@ import {
   Mic,
   Phone,
   Search,
+  Trash2,
   UserPlus,
   Users,
   Video,
@@ -26,6 +27,7 @@ export default function ChatsPanel({
   typingMap,
   onOpenContacts,
   onOpenCreateGroup,
+  onRequestDeleteChat,
 }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all"); // all | unread | groups
@@ -176,15 +178,20 @@ export default function ChatsPanel({
               const isTyping = Boolean(typing?.isTyping);
               const time = formatListTime(last?.created_at || conv.updated_at);
 
+              const canDelete = !isGroup || conv.my_role === "admin";
+
               return (
-                <button
+                <div
                   key={conv.id}
-                  type="button"
-                  onClick={() => onSelectConversation(conv.id)}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-2xl text-left transition ${
+                  className={`relative group w-full flex items-center gap-3 px-3 py-2.5 rounded-2xl transition ${
                     isActive ? "bg-cx-active" : "hover:bg-cx-hover"
                   }`}
                 >
+                  <button
+                    type="button"
+                    onClick={() => onSelectConversation(conv.id)}
+                    className="flex-1 min-w-0 flex items-center gap-3 text-left"
+                  >
                   <Avatar user={other} conversation={conv} size="md" showStatus={!isGroup} />
                   <div className="flex-1 min-w-0">
                     <div className="flex items-center justify-between gap-2">
@@ -282,7 +289,22 @@ export default function ChatsPanel({
                       )}
                     </div>
                   </div>
-                </button>
+                  </button>
+
+                  {canDelete && onRequestDeleteChat && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRequestDeleteChat(conv);
+                      }}
+                      title={isGroup ? "Delete group" : "Delete chat"}
+                      className="w-8 h-8 rounded-xl flex items-center justify-center text-cx-subtle hover:text-white hover:bg-rose-500 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition shrink-0"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
               );
             })}
           </div>

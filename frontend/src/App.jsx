@@ -58,7 +58,7 @@ export default function App() {
   const [showCreateGroup, setShowCreateGroup] = useState(false);
   const [confirmClearChat, setConfirmClearChat] = useState(false);
   const [clearingChat, setClearingChat] = useState(false);
-  const [confirmDeleteChat, setConfirmDeleteChat] = useState(false);
+  const [deleteTargetConv, setDeleteTargetConv] = useState(null);
   const [deletingChat, setDeletingChat] = useState(false);
   const [lightboxMedia, setLightboxMedia] = useState(null);
   const [toasts, setToasts] = useState([]);
@@ -666,28 +666,30 @@ export default function App() {
   }, [activeConvId, pushToast]);
 
   const handleConfirmDeleteChat = useCallback(async () => {
-    if (!activeConvId) return;
+    const targetId = deleteTargetConv?.id;
+    if (!targetId) return;
     setDeletingChat(true);
     try {
-      await api.deleteConversation(activeConvId);
-      const deletedId = activeConvId;
-      setConversations((prev) => prev.filter((c) => c.id !== deletedId));
+      await api.deleteConversation(targetId);
+      setConversations((prev) => prev.filter((c) => c.id !== targetId));
       setMessagesByConv((prev) => {
         const next = { ...prev };
-        delete next[deletedId];
+        delete next[targetId];
         return next;
       });
-      setActiveConvId(null);
-      setShowInfoDrawer(false);
-      setMobileShowChat(false);
-      setConfirmDeleteChat(false);
+      if (activeConvIdRef.current === targetId) {
+        setActiveConvId(null);
+        setShowInfoDrawer(false);
+        setMobileShowChat(false);
+      }
+      setDeleteTargetConv(null);
       pushToast("Chat deleted", "success");
     } catch (err) {
       pushToast(err.message || "Could not delete chat.", "error");
     } finally {
       setDeletingChat(false);
     }
-  }, [activeConvId, pushToast]);
+  }, [deleteTargetConv, pushToast]);
 
   const activeConversation = useMemo(
     () => conversations.find((c) => c.id === activeConvId) || null,
@@ -815,6 +817,7 @@ export default function App() {
                 typingMap={typingMap}
                 onOpenContacts={() => setActiveTab("contacts")}
                 onOpenCreateGroup={() => setShowCreateGroup(true)}
+                onRequestDeleteChat={(conv) => setDeleteTargetConv(conv)}
               />
             )}
             {activeTab === "contacts" && (
@@ -911,7 +914,7 @@ export default function App() {
                   onTypingChange={handleTypingChange}
                   onDeleteMessage={handleDeleteMessage}
                   onClearChat={() => setConfirmClearChat(true)}
-                  onDeleteChat={() => setConfirmDeleteChat(true)}
+                  onDeleteChat={() => setDeleteTargetConv(activeConversation)}
                   onStartCall={startCall}
                   onToggleBlock={handleToggleBlockActive}
                   onToggleInfo={() => setShowInfoDrawer((v) => !v)}
@@ -930,7 +933,7 @@ export default function App() {
                   onStartCall={startCall}
                   onToggleBlock={handleToggleBlockActive}
                   onClearChat={() => setConfirmClearChat(true)}
-                  onDeleteChat={() => setConfirmDeleteChat(true)}
+                  onDeleteChat={() => setDeleteTargetConv(activeConversation)}
                   onPreviewImage={(url, name) => setLightboxMedia({ url, name })}
                   onGroupChanged={(left) => {
                     if (left) setActiveConvId(null);
@@ -1050,10 +1053,10 @@ export default function App() {
       )}
 
       {/* Delete Chat Confirmation Modal */}
-      {confirmDeleteChat && activeConversation && (
+      {deleteTargetConv && (
         <div
           className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in"
-          onClick={() => !deletingChat && setConfirmDeleteChat(false)}
+          onClick={() => !deletingChat && setDeleteTargetConv(null)}
         >
           <div
             className="w-full max-w-sm rounded-3xl bg-cx-panel border border-cx-border shadow-glass p-6 animate-slide-up"
@@ -1063,14 +1066,14 @@ export default function App() {
               <Trash2 className="w-5 h-5" />
             </div>
             <h3 className="text-base font-bold">
-              {activeConversation.is_group ? "Delete group?" : "Delete chat?"}
+              {deleteTargetConv.is_group ? "Delete group?" : "Delete chat?"}
             </h3>
             <p className="text-xs text-cx-muted mt-1.5 leading-relaxed">
               This will permanently remove{" "}
               <strong className="text-cx-ink">
-                {activeConversation.is_group
-                  ? activeConversation.name
-                  : activeConversation.other_user?.name || "this chat"}
+                {deleteTargetConv.is_group
+                  ? deleteTargetConv.name
+                  : deleteTargetConv.other_user?.name || "this chat"}
               </strong>{" "}
               and all its messages from the chat list. This cannot be undone.
             </p>
@@ -1078,7 +1081,7 @@ export default function App() {
               <button
                 type="button"
                 disabled={deletingChat}
-                onClick={() => setConfirmDeleteChat(false)}
+                onClick={() => setDeleteTargetConv(null)}
                 className="px-4 py-2 rounded-xl bg-cx-elevated hover:bg-cx-hover text-xs font-semibold transition"
               >
                 Cancel
@@ -1091,7 +1094,7 @@ export default function App() {
               >
                 {deletingChat
                   ? "Deleting..."
-                  : activeConversation.is_group
+                  : deleteTargetConv.is_group
                   ? "Delete Group"
                   : "Delete Chat"}
               </button>
