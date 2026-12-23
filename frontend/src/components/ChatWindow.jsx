@@ -6,6 +6,7 @@ import {
   CheckCheck,
   Copy,
   Download,
+  Eraser,
   FileText,
   Film,
   Image as ImageIcon,
@@ -81,6 +82,7 @@ export default function ChatWindow({
   onReactMessage,
   onTypingChange,
   onDeleteMessage,
+  onClearChat,
   onStartCall,
   onToggleBlock,
   onToggleInfo,
@@ -568,6 +570,19 @@ export default function ChatWindow({
                   )}
                   {isGroup ? "Group info & members" : "Contact info"}
                 </button>
+                {(!isGroup || conversation.my_role === "admin") && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowMenu(false);
+                      onClearChat();
+                    }}
+                    className="w-full px-3.5 py-2 text-left text-xs font-medium hover:bg-cx-hover flex items-center gap-2.5 text-amber-500 dark:text-amber-400"
+                  >
+                    <Eraser className="w-4 h-4" />
+                    Clear chat history
+                  </button>
+                )}
                 {!isGroup && (
                   <button
                     type="button"

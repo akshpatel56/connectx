@@ -5,6 +5,7 @@ import {
   Phone,
   Search,
   Settings,
+  Trash2,
   Users,
   WifiOff,
   X,
@@ -54,6 +55,8 @@ export default function App() {
   const [blockedUsers, setBlockedUsers] = useState([]);
   const [showInfoDrawer, setShowInfoDrawer] = useState(false);
   const [showCreateGroup, setShowCreateGroup] = useState(false);
+  const [confirmClearChat, setConfirmClearChat] = useState(false);
+  const [clearingChat, setClearingChat] = useState(false);
   const [lightboxMedia, setLightboxMedia] = useState(null);
   const [toasts, setToasts] = useState([]);
   const [mobileShowChat, setMobileShowChat] = useState(false);
@@ -313,6 +316,21 @@ export default function App() {
                     content: "This message was deleted",
                   },
                 }
+              : c
+          )
+        );
+        return;
+      }
+
+      if (type === "chat.cleared") {
+        setMessagesByConv((prev) => ({
+          ...prev,
+          [data.conversation_id]: [],
+        }));
+        setConversations((prev) =>
+          prev.map((c) =>
+            c.id === data.conversation_id
+              ? { ...c, last_message: null, unread_count: 0 }
               : c
           )
         );
@@ -604,6 +622,28 @@ export default function App() {
     [pushToast]
   );
 
+  const handleConfirmClearChat = useCallback(async () => {
+    if (!activeConvId) return;
+    setClearingChat(true);
+    try {
+      await api.clearConversation(activeConvId);
+      setMessagesByConv((prev) => ({ ...prev, [activeConvId]: [] }));
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === activeConvId
+            ? { ...c, last_message: null, unread_count: 0 }
+            : c
+        )
+      );
+      setConfirmClearChat(false);
+      pushToast("Chat history cleared", "success");
+    } catch (err) {
+      pushToast(err.message || "Could not clear chat history.", "error");
+    } finally {
+      setClearingChat(false);
+    }
+  }, [activeConvId, pushToast]);
+
   const activeConversation = useMemo(
     () => conversations.find((c) => c.id === activeConvId) || null,
     [conversations, activeConvId]
@@ -819,6 +859,7 @@ export default function App() {
                   onReactMessage={handleReactMessage}
                   onTypingChange={handleTypingChange}
                   onDeleteMessage={handleDeleteMessage}
+                  onClearChat={() => setConfirmClearChat(true)}
                   onStartCall={startCall}
                   onToggleBlock={handleToggleBlockActive}
                   onToggleInfo={() => setShowInfoDrawer((v) => !v)}
@@ -836,6 +877,7 @@ export default function App() {
                   onClose={() => setShowInfoDrawer(false)}
                   onStartCall={startCall}
                   onToggleBlock={handleToggleBlockActive}
+                  onClearChat={() => setConfirmClearChat(true)}
                   onPreviewImage={(url, name) => setLightboxMedia({ url, name })}
                   onGroupChanged={(left) => {
                     if (left) setActiveConvId(null);
@@ -906,6 +948,51 @@ export default function App() {
         onToggleCamera={toggleCamera}
         onToggleMinimize={toggleMinimize}
       />
+
+      {/* Clear Chat History Confirmation Modal */}
+      {confirmClearChat && activeConversation && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 animate-fade-in"
+          onClick={() => !clearingChat && setConfirmClearChat(false)}
+        >
+          <div
+            className="w-full max-w-sm rounded-3xl bg-cx-panel border border-cx-border shadow-glass p-6 animate-slide-up"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-11 h-11 rounded-2xl bg-rose-500/15 text-rose-400 flex items-center justify-center mb-3.5">
+              <Trash2 className="w-5 h-5" />
+            </div>
+            <h3 className="text-base font-bold">Clear chat history?</h3>
+            <p className="text-xs text-cx-muted mt-1.5 leading-relaxed">
+              This will permanently delete all messages and media in{" "}
+              <strong className="text-cx-ink">
+                {activeConversation.is_group
+                  ? activeConversation.name
+                  : activeConversation.other_user?.name || "this chat"}
+              </strong>
+              . This action cannot be undone.
+            </p>
+            <div className="mt-5 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={clearingChat}
+                onClick={() => setConfirmClearChat(false)}
+                className="px-4 py-2 rounded-xl bg-cx-elevated hover:bg-cx-hover text-xs font-semibold transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={clearingChat}
+                onClick={handleConfirmClearChat}
+                className="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-xs font-semibold transition disabled:opacity-60"
+              >
+                {clearingChat ? "Clearing..." : "Clear History"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Image Lightbox */}
       <MediaLightbox media={lightboxMedia} onClose={() => setLightboxMedia(null)} />

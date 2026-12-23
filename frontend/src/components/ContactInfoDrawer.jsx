@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import {
   Ban,
+  Eraser,
   FileText,
   Image as ImageIcon,
   LogOut,
@@ -22,6 +23,7 @@ export default function ContactInfoDrawer({
   onClose,
   onStartCall,
   onToggleBlock,
+  onClearChat,
   onPreviewImage,
   onGroupChanged,
   onToast,
@@ -291,25 +293,37 @@ export default function ContactInfoDrawer({
           )}
         </div>
 
-        {isGroup ? (
-          <button
-            type="button"
-            onClick={() => handleRemoveMember(currentUserId, true)}
-            className="w-full py-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-xs font-semibold flex items-center justify-center gap-2 transition"
-          >
-            <LogOut className="w-4 h-4" />
-            Leave Group
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={onToggleBlock}
-            className="w-full py-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-xs font-semibold flex items-center justify-center gap-2 transition"
-          >
-            <Ban className="w-4 h-4" />
-            {conversation.is_blocked_by_me ? `Unblock ${user?.name}` : `Block ${user?.name}`}
-          </button>
-        )}
+        <div className="space-y-2">
+          {(!isGroup || isAdmin) && (
+            <button
+              type="button"
+              onClick={onClearChat}
+              className="w-full py-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-500 dark:text-amber-400 text-xs font-semibold flex items-center justify-center gap-2 transition"
+            >
+              <Eraser className="w-4 h-4" />
+              Clear Chat History
+            </button>
+          )}
+          {isGroup ? (
+            <button
+              type="button"
+              onClick={() => handleRemoveMember(currentUserId, true)}
+              className="w-full py-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-xs font-semibold flex items-center justify-center gap-2 transition"
+            >
+              <LogOut className="w-4 h-4" />
+              Leave Group
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={onToggleBlock}
+              className="w-full py-2.5 rounded-xl border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-xs font-semibold flex items-center justify-center gap-2 transition"
+            >
+              <Ban className="w-4 h-4" />
+              {conversation.is_blocked_by_me ? `Unblock ${user?.name}` : `Block ${user?.name}`}
+            </button>
+          )}
+        </div>
       </div>
     </aside>
   );

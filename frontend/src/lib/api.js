@@ -157,6 +157,10 @@ export const api = {
     }),
   getMessages: (convId, q = "") =>
     apiFetch(`/conversations/${convId}/messages/${q ? `?q=${encodeURIComponent(q)}` : ""}`),
+  clearConversation: (convId) =>
+    apiFetch(`/conversations/${convId}/clear/`, {
+      method: "DELETE",
+    }),
   sendMediaMessage: (convId, formData) =>
     apiFetch(`/conversations/${convId}/messages/`, {
       method: "POST",

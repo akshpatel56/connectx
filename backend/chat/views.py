@@ -494,6 +494,41 @@ class ConversationMessagesView(APIView):
         return Response(serialized, status=status.HTTP_201_CREATED)
 
 
+class ConversationClearView(APIView):
+    """Delete all messages in a conversation (any member for 1:1, admin for groups)."""
+
+    def delete(self, request, conv_id):
+        conv = get_object_or_404(Conversation, id=conv_id)
+        membership = ConversationMember.objects.filter(
+            conversation=conv, user=request.user
+        ).first()
+        if not membership:
+            return Response({"detail": "Forbidden."}, status=status.HTTP_403_FORBIDDEN)
+        if conv.is_group and membership.role != "admin":
+            return Response(
+                {"detail": "Only group admins can clear group chat history."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
+        msgs = conv.messages.exclude(media="")
+        for m in msgs:
+            if m.media:
+                m.media.delete(save=False)
+
+        deleted_count, _ = conv.messages.all().delete()
+        conv.updated_at = timezone.now()
+        conv.save(update_fields=["updated_at"])
+
+        _broadcast_to_conv_members(
+            conv.id,
+            {
+                "type": "conversation_cleared_event",
+                "conversation_id": conv.id,
+            },
+        )
+        return Response({"conversation_id": conv.id, "cleared": True, "deleted_count": deleted_count})
+
+
 class MessageDetailView(APIView):
     def patch(self, request, message_id):
         msg = get_object_or_404(Message.objects.select_related("conversation"), id=message_id)
