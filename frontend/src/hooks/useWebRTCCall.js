@@ -55,6 +55,7 @@ export function useWebRTCCall({ sendSignal, soundEnabled, onCallHistoryChanged, 
   const timerRef = useRef(null);
   const disconnectTimerRef = useRef(null);
   const ringTimeoutRef = useRef(null);
+  const endClearTimeoutRef = useRef(null);
   const callStateRef = useRef(null);
 
   useEffect(() => {
@@ -148,11 +149,19 @@ export function useWebRTCCall({ sendSignal, soundEnabled, onCallHistoryChanged, 
     }
   }, []);
 
+  const clearEndTimeout = useCallback(() => {
+    if (endClearTimeoutRef.current) {
+      clearTimeout(endClearTimeoutRef.current);
+      endClearTimeoutRef.current = null;
+    }
+  }, []);
+
   const cleanupMedia = useCallback(() => {
     stopRing();
     stopTimer();
     clearDisconnectTimer();
     clearRingTimeout();
+    clearEndTimeout();
     setAudioBlocked(false);
     if (pcRef.current) {
       pcRef.current.onicecandidate = null;
@@ -172,7 +181,7 @@ export function useWebRTCCall({ sendSignal, soundEnabled, onCallHistoryChanged, 
     if (localVideoRef.current) localVideoRef.current.srcObject = null;
     pendingCandidatesRef.current = [];
     pendingOfferSdpRef.current = null;
-  }, [clearDisconnectTimer, clearRingTimeout, stopRing, stopTimer]);
+  }, [clearDisconnectTimer, clearEndTimeout, clearRingTimeout, stopRing, stopTimer]);
 
   const finishCall = useCallback(
     (reasonText = "Call ended") => {
@@ -187,11 +196,12 @@ export function useWebRTCCall({ sendSignal, soundEnabled, onCallHistoryChanged, 
           : null
       );
       onCallHistoryChanged?.();
-      setTimeout(() => {
+      clearEndTimeout();
+      endClearTimeoutRef.current = setTimeout(() => {
         setCallState((prev) => (prev?.status === "ended" ? null : prev));
-      }, 1700);
+      }, 1400);
     },
-    [cleanupMedia, onCallHistoryChanged]
+    [cleanupMedia, clearEndTimeout, onCallHistoryChanged]
   );
 
   const startDurationTimer = useCallback(() => {
@@ -308,7 +318,9 @@ export function useWebRTCCall({ sendSignal, soundEnabled, onCallHistoryChanged, 
 
   const startCall = useCallback(
     async (peerUser, requestedType = "audio") => {
-      if (!peerUser || callStateRef.current) return;
+      if (!peerUser) return;
+      if (callStateRef.current && callStateRef.current.status !== "ended") return;
+      clearEndTimeout();
       const mode = requestedType === "video" ? "video" : "audio";
       unlockAudioGesture();
 
@@ -381,7 +393,7 @@ export function useWebRTCCall({ sendSignal, soundEnabled, onCallHistoryChanged, 
         onToast?.(err.message || "Unable to start call.", "error");
       }
     },
-    [attachStream, cleanupMedia, clearRingTimeout, createPeerConnection, finishCall, onToast, sendSignal, soundEnabled, stopRing]
+    [attachStream, cleanupMedia, clearEndTimeout, clearRingTimeout, createPeerConnection, finishCall, onToast, sendSignal, soundEnabled, stopRing]
   );
 
   const acceptCall = useCallback(async () => {
@@ -400,12 +412,15 @@ export function useWebRTCCall({ sendSignal, soundEnabled, onCallHistoryChanged, 
       }
 
       const pc = createPeerConnection(current.peer.id);
-      stream.getTracks().forEach((track) => pc.addTrack(track, stream));
-
-      if (pendingOfferSdpRef.current) {
-        await pc.setRemoteDescription(new RTCSessionDescription(pendingOfferSdpRef.current));
-        pendingOfferSdpRef.current = null;
+      if (stream) {
+        stream.getTracks().forEach((track) => pc.addTrack(track, stream));
       }
+
+      const offerSdp = pendingOfferSdpRef.current;
+      if (!offerSdp) {
+        throw new Error("Call offer expired. Please ask them to call again.");
+      }
+      await pc.setRemoteDescription(new RTCSessionDescription(offerSdp));
 
       for (const cand of pendingCandidatesRef.current) {
         try {
@@ -419,6 +434,7 @@ export function useWebRTCCall({ sendSignal, soundEnabled, onCallHistoryChanged, 
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
 
+      pendingOfferSdpRef.current = null;
       sendSignal({
         type: "call.answer",
         target_user_id: current.peer.id,
@@ -430,14 +446,32 @@ export function useWebRTCCall({ sendSignal, soundEnabled, onCallHistoryChanged, 
       startDurationTimer();
       syncAllMediaElements();
     } catch (err) {
-      sendSignal({
-        type: "call.reject",
-        target_user_id: current.peer.id,
-        call_id: current.callId,
-      });
-      finishCall(err.message || "Microphone/Camera permission denied");
+      // NEVER silently send "call.reject" (Call declined!) when mic/setup fails —
+      // show a clear message and keep ringing so the user can allow mic & tap Accept again.
+      console.error("[ConnectX WebRTC] acceptCall error:", err);
+      const isPermErr =
+        err?.name === "NotAllowedError" ||
+        err?.name === "PermissionDeniedError" ||
+        err?.name === "NotFoundError";
+      onToast?.(
+        isPermErr
+          ? "Please allow Microphone permission in your browser to answer this call."
+          : err?.message || "Could not connect call. Tap Accept again.",
+        "error"
+      );
+      if (pcRef.current) {
+        pcRef.current.close();
+        pcRef.current = null;
+      }
+      if (localStreamRef.current) {
+        localStreamRef.current.getTracks().forEach((t) => t.stop());
+        localStreamRef.current = null;
+      }
+      setCallState((prev) =>
+        prev ? { ...prev, status: "ringing" } : prev
+      );
     }
-  }, [attachStream, createPeerConnection, finishCall, sendSignal, startDurationTimer, stopRing, syncAllMediaElements]);
+  }, [attachStream, createPeerConnection, onToast, sendSignal, startDurationTimer, stopRing, syncAllMediaElements]);
 
   const rejectCall = useCallback(() => {
     const current = callStateRef.current;
@@ -519,7 +553,16 @@ export function useWebRTCCall({ sendSignal, soundEnabled, onCallHistoryChanged, 
       }
 
       if (type === "call.offer") {
-        if (callStateRef.current) {
+        const active = callStateRef.current;
+        // Ignore duplicate offer for the SAME callId (happens on socket reconnect — NEVER reply "busy"!)
+        if (active && active.status !== "ended") {
+          if (active.callId && data.call_id && Number(active.callId) === Number(data.call_id)) {
+            if (!pendingOfferSdpRef.current && data.sdp) {
+              pendingOfferSdpRef.current = data.sdp;
+            }
+            return;
+          }
+          // Only report "busy" if genuinely inside a DIFFERENT active call
           sendSignal({
             type: "call.busy",
             target_user_id: data.from_user?.id,
@@ -527,6 +570,7 @@ export function useWebRTCCall({ sendSignal, soundEnabled, onCallHistoryChanged, 
           });
           return;
         }
+        clearEndTimeout();
         const incomingType = data.call_type === "video" ? "video" : "audio";
         pendingOfferSdpRef.current = data.sdp;
         pendingCandidatesRef.current = [];
@@ -600,20 +644,27 @@ export function useWebRTCCall({ sendSignal, soundEnabled, onCallHistoryChanged, 
       }
 
       if (type === "call.reject") {
+        const cur = callStateRef.current;
+        if (cur?.callId && data.call_id && Number(cur.callId) !== Number(data.call_id)) return;
         finishCall("Call declined");
         return;
       }
 
       if (type === "call.busy") {
+        const cur = callStateRef.current;
+        if (cur?.callId && data.call_id && Number(cur.callId) !== Number(data.call_id)) return;
+        if (cur?.status === "connected") return;
         finishCall("User is busy");
         return;
       }
 
       if (type === "call.end") {
+        const cur = callStateRef.current;
+        if (cur?.callId && data.call_id && Number(cur.callId) !== Number(data.call_id)) return;
         finishCall("Call ended");
       }
     },
-    [cleanupMedia, clearRingTimeout, finishCall, onToast, sendSignal, soundEnabled, startDurationTimer, stopRing, syncAllMediaElements]
+    [cleanupMedia, clearEndTimeout, clearRingTimeout, finishCall, onToast, sendSignal, soundEnabled, startDurationTimer, stopRing, syncAllMediaElements]
   );
 
   useEffect(() => {

@@ -53,16 +53,18 @@ class ConnectXConsumer(AsyncWebsocketConsumer):
                 },
             )
 
-        # If someone is actively ringing this user while their phone reconnected, deliver ring immediately!
-        pending = PENDING_CALL_OFFERS.get(user.id)
-        if pending:
-            if time.monotonic() - pending.get("ts", 0) <= PENDING_CALL_TTL_SECONDS:
-                await self.send(text_data=json.dumps(pending["payload"]))
-                for cand_payload in PENDING_CALL_ICE.get(pending["payload"].get("call_id"), []):
-                    await self.send(text_data=json.dumps(cand_payload))
-            else:
-                PENDING_CALL_OFFERS.pop(user.id, None)
-                PENDING_CALL_ICE.pop(pending["payload"].get("call_id"), None)
+        # Only deliver pending ring offer when the user transitions from 0 -> 1 socket
+        # (prevents duplicate offers when multiple tabs are open!)
+        if count == 1:
+            pending = PENDING_CALL_OFFERS.get(user.id)
+            if pending:
+                if time.monotonic() - pending.get("ts", 0) <= PENDING_CALL_TTL_SECONDS:
+                    await self.send(text_data=json.dumps(pending["payload"]))
+                    for cand_payload in PENDING_CALL_ICE.get(pending["payload"].get("call_id"), []):
+                        await self.send(text_data=json.dumps(cand_payload))
+                else:
+                    PENDING_CALL_OFFERS.pop(user.id, None)
+                    PENDING_CALL_ICE.pop(pending["payload"].get("call_id"), None)
 
     async def disconnect(self, close_code):
         user = getattr(self, "user", None)
@@ -268,6 +270,11 @@ class ConnectXConsumer(AsyncWebsocketConsumer):
                 {"type": "call_signal_event", "payload": ice_payload},
             )
             return
+
+        # Guard against stale busy/reject overriding an already-accepted live call
+        if event_type in ("call.busy", "call.reject") and call_id:
+            if await self.is_call_answered(call_id):
+                return
 
         # Clear pending ring offer on answer / reject / busy / end
         if event_type in ("call.answer", "call.reject", "call.busy", "call.end"):
@@ -570,6 +577,10 @@ class ConnectXConsumer(AsyncWebsocketConsumer):
         return CallSerializer(call).data, MessageSerializer(msg).data, [caller_id, receiver_id]
 
     @database_sync_to_async
+    def is_call_answered(self, call_id) -> bool:
+        return Call.objects.filter(id=call_id, answered_at__isnull=False).exists()
+
+    @database_sync_to_async
     def update_call_status(self, call_id, status: str):
         call = Call.objects.filter(id=call_id).first()
         if not call:
@@ -580,9 +591,10 @@ class ConnectXConsumer(AsyncWebsocketConsumer):
             call.answered_at = now
             call.save(update_fields=["status", "answered_at"])
         elif status in ("rejected", "busy"):
-            call.status = status
-            call.ended_at = now
-            call.save(update_fields=["status", "ended_at"])
+            if call.answered_at is None:
+                call.status = status
+                call.ended_at = now
+                call.save(update_fields=["status", "ended_at"])
         elif status == "missed":
             if call.answered_at is None:
                 call.status = "missed"
