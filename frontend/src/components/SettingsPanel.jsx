@@ -132,7 +132,6 @@ export default function SettingsPanel({
 
   const handleDeleteAccount = async (e) => {
     e.preventDefault();
-    if (!deletePass) return;
     setDeleteBusy(true);
     try {
       await api.deleteAccount(deletePass);
@@ -369,14 +368,13 @@ export default function SettingsPanel({
                   Permanently delete your ConnectX account?
                 </div>
                 <p className="text-[11px] text-cx-muted">
-                  Enter your password to confirm. This deletes your profile and cannot be undone.
+                  This permanently deletes your profile and cannot be undone. Enter password only if you set one.
                 </p>
                 <input
                   type="password"
                   value={deletePass}
                   onChange={(e) => setDeletePass(e.target.value)}
-                  placeholder="Enter password to confirm"
-                  required
+                  placeholder="Password (optional for OTP accounts)"
                   className="w-full rounded-xl bg-cx-panel border border-rose-500/30 px-3 py-2 text-xs outline-none focus:border-rose-400"
                 />
                 <div className="flex gap-2">

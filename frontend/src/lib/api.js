@@ -112,6 +112,16 @@ export async function apiFetch(path, options = {}, retry = true) {
 }
 
 export const api = {
+  sendOTP: (phone) =>
+    apiFetch("/auth/otp/send/", {
+      method: "POST",
+      body: JSON.stringify({ phone }),
+    }),
+  verifyOTP: (phone, otp) =>
+    apiFetch("/auth/otp/verify/", {
+      method: "POST",
+      body: JSON.stringify({ phone, otp }),
+    }),
   register: (payload) =>
     apiFetch("/auth/register/", {
       method: "POST",

@@ -348,6 +348,28 @@ class StatusView(models.Model):
         ordering = ["-viewed_at"]
 
 
+def default_otp_expiry():
+    return timezone.now() + timedelta(minutes=5)
+
+
+class PhoneOTP(models.Model):
+    """Hashed 6-digit OTP codes for WhatsApp-style passwordless phone login."""
+
+    phone = models.CharField(max_length=20, db_index=True)
+    code_hash = models.CharField(max_length=128)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    is_used = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField(default=default_otp_expiry)
+
+    class Meta:
+        db_table = "connectx_phone_otp"
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"OTP for {self.phone} (used={self.is_used})"
+
+
 def get_or_create_direct_conversation(user_a_id: int, user_b_id: int):
     """Find or create the single 1-on-1 conversation between two users (no duplicate chats)."""
     with transaction.atomic():

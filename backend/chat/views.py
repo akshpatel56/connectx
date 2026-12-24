@@ -1,8 +1,11 @@
 import json
+import secrets
 import urllib.parse
 import urllib.request
+from datetime import timedelta
 from asgiref.sync import async_to_sync
 from channels.layers import get_channel_layer
+from django.contrib.auth.hashers import check_password, make_password
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -20,6 +23,7 @@ from .models import (
     HiddenMessage,
     Message,
     MessageReaction,
+    PhoneOTP,
     SavedContact,
     StarredMessage,
     StatusUpdate,
@@ -28,6 +32,7 @@ from .models import (
     get_or_create_direct_conversation,
     normalize_phone,
 )
+from .sms import send_sms_otp
 from .serializers import (
     BlockedUserSerializer,
     CallSerializer,
@@ -75,6 +80,150 @@ def _serialize_message_full(msg_id: int, request=None):
         .get(id=msg_id)
     )
     return MessageSerializer(msg, context={"request": request}).data
+
+
+class SendOTPView(APIView):
+    """WhatsApp-style step 1: send a 6-digit OTP to the entered mobile number."""
+
+    permission_classes = [permissions.AllowAny]
+
+    def post(self, request):
+        raw_phone = (request.data.get("phone") or "").strip()
+        phone = normalize_phone(raw_phone)
+        digits = "".join(ch for ch in phone if ch.isdigit())
+        if len(digits) < 7 or len(digits) > 15:
+            return Response(
+                {"detail": "Please enter a valid mobile number (7–15 digits)."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        # Match existing user format (exact or last 10 digits)
+        existing_user = User.objects.filter(phone=phone).first()
+        if not existing_user and len(digits) >= 10:
+            existing_user = User.objects.filter(phone__endswith=digits[-10:]).first()
+        canonical_phone = existing_user.phone if existing_user else phone
+
+        # Gentle resend cooldown (20s)
+        recent = PhoneOTP.objects.filter(
+            phone=canonical_phone,
+            created_at__gte=timezone.now() - timedelta(seconds=20),
+        ).first()
+        if recent:
+            wait = max(1, int(20 - (timezone.now() - recent.created_at).total_seconds()))
+            return Response(
+                {"detail": f"Please wait {wait}s before requesting another OTP."},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+
+        # Invalidate older unused OTPs for this phone
+        PhoneOTP.objects.filter(phone=canonical_phone, is_used=False).update(is_used=True)
+
+        code = f"{secrets.randbelow(900000) + 100000}"
+        PhoneOTP.objects.create(
+            phone=canonical_phone,
+            code_hash=make_password(code),
+            expires_at=timezone.now() + timedelta(minutes=5),
+        )
+
+        sms_sent, provider = send_sms_otp(canonical_phone, code)
+        payload = {
+            "phone": canonical_phone,
+            "is_existing_user": bool(existing_user),
+            "sms_sent": sms_sent,
+            "provider": provider,
+            "expires_in": 300,
+        }
+        # When no real SMS gateway key is configured yet, return demo_otp so users can still verify & test!
+        if not sms_sent:
+            payload["demo_otp"] = code
+        return Response(payload)
+
+
+class VerifyOTPView(APIView):
+    """WhatsApp-style step 2: verify 6-digit OTP and sign in (or auto-create account)."""
+
+    permission_classes = [permissions.AllowAny]
+
+    def post(self, request):
+        raw_phone = (request.data.get("phone") or "").strip()
+        otp_code = "".join(ch for ch in str(request.data.get("otp") or "") if ch.isdigit())
+        phone = normalize_phone(raw_phone)
+        digits = "".join(ch for ch in phone if ch.isdigit())
+
+        if len(otp_code) != 6:
+            return Response(
+                {"detail": "Please enter the 6-digit OTP code."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        existing_user = User.objects.filter(phone=phone).first()
+        if not existing_user and len(digits) >= 10:
+            existing_user = User.objects.filter(phone__endswith=digits[-10:]).first()
+        canonical_phone = existing_user.phone if existing_user else phone
+
+        otp_entry = (
+            PhoneOTP.objects.filter(phone=canonical_phone, is_used=False)
+            .order_by("-created_at")
+            .first()
+        )
+        if not otp_entry:
+            return Response(
+                {"detail": "No active OTP found. Please request a new OTP."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if otp_entry.expires_at < timezone.now():
+            otp_entry.is_used = True
+            otp_entry.save(update_fields=["is_used"])
+            return Response(
+                {"detail": "This OTP has expired. Please request a new OTP."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if otp_entry.attempts >= 5:
+            otp_entry.is_used = True
+            otp_entry.save(update_fields=["is_used"])
+            return Response(
+                {"detail": "Too many wrong attempts. Please request a new OTP."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if not check_password(otp_code, otp_entry.code_hash):
+            otp_entry.attempts += 1
+            otp_entry.save(update_fields=["attempts"])
+            remaining = max(0, 5 - otp_entry.attempts)
+            return Response(
+                {"detail": f"Invalid OTP code. {remaining} attempts remaining."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        otp_entry.is_used = True
+        otp_entry.save(update_fields=["is_used"])
+
+        is_new_user = False
+        if existing_user:
+            user = existing_user
+            if not user.is_active:
+                return Response(
+                    {"detail": "This account has been disabled."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+        else:
+            is_new_user = True
+            default_name = f"User {digits[-4:]}" if len(digits) >= 4 else "ConnectX User"
+            user = User.objects.create_user(phone=canonical_phone, name=default_name, password=None)
+
+        user.is_online = True
+        user.last_seen = timezone.now()
+        user.save(update_fields=["is_online", "last_seen"])
+        tokens = _issue_tokens(user)
+
+        return Response(
+            {
+                "is_new_user": is_new_user,
+                "user": UserPublicSerializer(user, context={"request": request}).data,
+                "tokens": tokens,
+            },
+            status=status.HTTP_201_CREATED if is_new_user else status.HTTP_200_OK,
+        )
 
 
 class RegisterView(APIView):
@@ -127,13 +276,14 @@ class MeView(APIView):
         return Response(UserPublicSerializer(user, context={"request": request}).data)
 
     def delete(self, request):
-        """Permanently delete the authenticated user's own account (password required)."""
+        """Permanently delete the authenticated user's own account."""
         password = request.data.get("password") or ""
-        if not request.user.check_password(password):
-            return Response(
-                {"detail": "Incorrect password. Account was not deleted."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        if request.user.has_usable_password():
+            if not request.user.check_password(password):
+                return Response(
+                    {"detail": "Incorrect password. Account was not deleted."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
         user = request.user
         if user.profile_image:
             user.profile_image.delete(save=False)

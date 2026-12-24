@@ -7,6 +7,7 @@ from .models import (
     HiddenMessage,
     Message,
     MessageReaction,
+    PhoneOTP,
     SavedContact,
     StarredMessage,
     StatusUpdate,
@@ -88,3 +89,9 @@ class StatusUpdateAdmin(admin.ModelAdmin):
 @admin.register(StatusView)
 class StatusViewAdmin(admin.ModelAdmin):
     list_display = ("id", "status", "viewer", "viewed_at")
+
+
+@admin.register(PhoneOTP)
+class PhoneOTPAdmin(admin.ModelAdmin):
+    list_display = ("id", "phone", "attempts", "is_used", "created_at", "expires_at")
+    search_fields = ("phone",)

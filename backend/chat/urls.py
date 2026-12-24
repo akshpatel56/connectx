@@ -21,15 +21,19 @@ from .views import (
     MeView,
     RegisterView,
     SavedContactsView,
+    SendOTPView,
     StarredMessagesView,
     StatusDetailView,
     StatusListCreateView,
     StatusMarkView,
     UserDirectoryView,
+    VerifyOTPView,
 )
 
 urlpatterns = [
-    # Auth
+    # Auth (WhatsApp-style OTP + legacy password endpoints)
+    path("auth/otp/send/", SendOTPView.as_view(), name="otp_send"),
+    path("auth/otp/verify/", VerifyOTPView.as_view(), name="otp_verify"),
     path("auth/register/", RegisterView.as_view(), name="register"),
     path("auth/login/", LoginView.as_view(), name="login"),
     path("auth/refresh/", TokenRefreshView.as_view(), name="token_refresh"),
