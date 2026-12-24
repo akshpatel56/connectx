@@ -504,6 +504,7 @@ export default function App() {
   const {
     callState,
     audioBlocked,
+    micWarning,
     enableRemoteAudio,
     remoteAudioRef,
     remoteVideoRef,
@@ -978,7 +979,7 @@ export default function App() {
         ref={remoteAudioRef}
         autoPlay
         playsInline
-        className="w-0 h-0 opacity-0 pointer-events-none fixed"
+        className="fixed -left-[9999px] w-px h-px opacity-0 pointer-events-none"
       />
 
       {/* Main 3-column shell */}
@@ -1252,6 +1253,7 @@ export default function App() {
       <CallOverlay
         callState={callState}
         audioBlocked={audioBlocked}
+        micWarning={micWarning}
         onEnableAudio={enableRemoteAudio}
         remoteVideoRef={remoteVideoRef}
         localVideoRef={localVideoRef}

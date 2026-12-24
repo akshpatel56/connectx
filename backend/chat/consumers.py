@@ -254,7 +254,11 @@ class ConnectXConsumer(AsyncWebsocketConsumer):
             )
             return
 
-        if event_type == "call.ice" and call_id:
+        if event_type == "call.ice" and call_id is not None:
+            try:
+                call_id = int(call_id)
+            except (TypeError, ValueError):
+                pass
             ice_payload = {
                 "type": event_type,
                 "call_id": call_id,
@@ -263,7 +267,7 @@ class ConnectXConsumer(AsyncWebsocketConsumer):
                 "candidate": data.get("candidate"),
                 "reason": data.get("reason"),
             }
-            if call_id in PENDING_CALL_ICE and len(PENDING_CALL_ICE[call_id]) < 40:
+            if call_id in PENDING_CALL_ICE and len(PENDING_CALL_ICE[call_id]) < 100:
                 PENDING_CALL_ICE[call_id].append(ice_payload)
             await self.channel_layer.group_send(
                 f"user_{target_id}",

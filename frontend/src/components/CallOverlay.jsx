@@ -16,6 +16,7 @@ import { formatDuration } from "../lib/format";
 export default function CallOverlay({
   callState,
   audioBlocked,
+  micWarning,
   onEnableAudio,
   remoteVideoRef,
   localVideoRef,
@@ -128,6 +129,14 @@ export default function CallOverlay({
             <Volume2 className="w-4 h-4" />
             Tap to turn on sound
           </button>
+        )}
+
+        {/* Live microphone warning if OS/browser muted or disconnected the mic */}
+        {micWarning && status !== "ended" && status !== "ringing" && (
+          <div className="absolute top-28 left-1/2 -translate-x-1/2 z-30 max-w-[90%] px-3.5 py-1.5 rounded-full bg-rose-500/90 text-white text-[11px] font-semibold shadow-glass flex items-center gap-1.5 text-center">
+            <MicOff className="w-3.5 h-3.5 shrink-0" />
+            <span>{micWarning}</span>
+          </div>
         )}
 
         {/* Scrim gradient over video */}
